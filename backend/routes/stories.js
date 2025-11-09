@@ -67,23 +67,76 @@ router.post('/', (req, res) => {
     return;
   }
   
-  const id = uuidv4();
-  
-  db.run(
-    `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, plannedStartDate) 
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, epicId || null, name, description || null, storyPoints || null, priority || 3, status || 'backlog', 
-     assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, plannedStartDate || null],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      db.get("SELECT * FROM stories WHERE id = ?", [id], (err, row) => {
-        res.status(201).json(row);
-      });
+  // Validate estimatedHours if provided
+  if (estimatedHours !== undefined && estimatedHours !== null) {
+    const hours = parseFloat(estimatedHours);
+    if (isNaN(hours) || hours <= 0) {
+      res.status(400).json({ error: 'Estimated hours must be a positive number' });
+      return;
     }
-  );
+  }
+  
+  // Validate foreign keys exist if provided (validate all in parallel)
+  const validations = [];
+  
+  if (epicId) {
+    validations.push(new Promise((resolve, reject) => {
+      db.get("SELECT id FROM epics WHERE id = ?", [epicId], (err, epic) => {
+        if (err) reject(err);
+        else if (!epic) reject(new Error('Epic not found'));
+        else resolve();
+      });
+    }));
+  }
+  
+  if (assigneeId) {
+    validations.push(new Promise((resolve, reject) => {
+      db.get("SELECT id FROM employees WHERE id = ?", [assigneeId], (err, employee) => {
+        if (err) reject(err);
+        else if (!employee) reject(new Error('Employee not found'));
+        else resolve();
+      });
+    }));
+  }
+  
+  if (iterationId) {
+    validations.push(new Promise((resolve, reject) => {
+      db.get("SELECT id FROM iterations WHERE id = ?", [iterationId], (err, iteration) => {
+        if (err) reject(err);
+        else if (!iteration) reject(new Error('Iteration not found'));
+        else resolve();
+      });
+    }));
+  }
+  
+  // Wait for all validations, then create
+  Promise.all(validations)
+    .then(() => {
+      const id = uuidv4();
+      
+      db.run(
+        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, plannedStartDate) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, epicId || null, name, description || null, storyPoints || null, priority || 3, status || 'backlog', 
+         assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, plannedStartDate || null],
+        function(err) {
+          if (err) {
+            res.status(500).json({ error: err.message });
+            return;
+          }
+          db.get("SELECT * FROM stories WHERE id = ?", [id], (err, row) => {
+            if (err) {
+              res.status(500).json({ error: err.message });
+              return;
+            }
+            res.status(201).json(row);
+          });
+        }
+      );
+    })
+    .catch((error) => {
+      res.status(400).json({ error: error.message });
+    });
 });
 
 // Update story
