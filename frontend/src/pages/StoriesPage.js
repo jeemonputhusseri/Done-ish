@@ -1,0 +1,630 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Box,
+  Button,
+  Typography,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  MenuItem,
+  FormControl,
+  InputLabel,
+  Select,
+  CircularProgress,
+  Alert,
+  Chip,
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteIcon from '@mui/icons-material/Delete';
+import LockIcon from '@mui/icons-material/Lock';
+import LockOpenIcon from '@mui/icons-material/LockOpen';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import ClearAllIcon from '@mui/icons-material/ClearAll';
+import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI } from '../services/api';
+
+function StoriesPage() {
+  const [stories, setStories] = useState([]);
+  const [epics, setEpics] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [iterations, setIterations] = useState([]);
+  const [pis, setPis] = useState([]);
+  const [selectedPI, setSelectedPI] = useState('');
+  const [selectedIteration, setSelectedIteration] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState(null);
+  const [successMessage, setSuccessMessage] = useState(null);
+  const [autoPlanningStoryId, setAutoPlanningStoryId] = useState(null);
+  const [formData, setFormData] = useState({
+    epicId: '',
+    name: '',
+    description: '',
+    storyPoints: '',
+    priority: 3,
+    status: 'backlog',
+    assigneeId: '',
+    iterationId: '',
+    taskType: 'development',
+    estimatedHours: '',
+  });
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const [storiesRes, epicsRes, employeesRes] = await Promise.all([
+        storiesAPI.getAll(),
+        epicsAPI.getAll(),
+        employeesAPI.getAll(),
+      ]);
+      setStories(storiesRes.data);
+      setEpics(epicsRes.data);
+      setEmployees(employeesRes.data);
+      
+      // Fetch all iterations and PIs
+      const allIterations = [];
+      const pisRes = await pisAPI.getAll();
+      setPis(pisRes.data);
+      for (const pi of pisRes.data) {
+        const iterRes = await iterationsAPI.getAll(pi.id);
+        allIterations.push(...iterRes.data);
+      }
+      setIterations(allIterations);
+    } catch (error) {
+      setError('Failed to fetch data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpen = (story = null) => {
+    if (story) {
+      setEditing(story);
+      setFormData({
+        epicId: story.epicId || '',
+        name: story.name,
+        description: story.description || '',
+        storyPoints: story.storyPoints || '',
+        priority: story.priority,
+        status: story.status,
+        assigneeId: story.assigneeId || '',
+        iterationId: story.iterationId || '',
+        taskType: story.taskType,
+        estimatedHours: story.estimatedHours || '',
+        assigneeLocked: story.assigneeLocked || false,
+      });
+    } else {
+      setEditing(null);
+      setFormData({
+        epicId: '',
+        name: '',
+        description: '',
+        storyPoints: '',
+        priority: 3,
+        status: 'backlog',
+        assigneeId: '',
+        iterationId: '',
+        taskType: 'development',
+        estimatedHours: '',
+      });
+    }
+    setOpen(true);
+  };
+
+  const handleClose = () => {
+    setOpen(false);
+    setEditing(null);
+    setError(null);
+  };
+
+  const handleSubmit = async () => {
+    try {
+      setError(null);
+      const data = {
+        ...formData,
+        epicId: formData.epicId || null,
+        storyPoints: formData.storyPoints ? parseInt(formData.storyPoints) : null,
+        priority: parseInt(formData.priority),
+        assigneeId: formData.assigneeId || null,
+        iterationId: formData.iterationId || null,
+        estimatedHours: formData.estimatedHours ? parseFloat(formData.estimatedHours) : null,
+        assigneeLocked: formData.assigneeLocked || false,
+      };
+      
+      if (editing) {
+        await storiesAPI.update(editing.id, { ...data, assigneeLocked: editing.assigneeLocked || false });
+      } else {
+        await storiesAPI.create(data);
+      }
+      handleClose();
+      fetchData();
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to save story');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm('Are you sure you want to delete this story?')) {
+      try {
+        await storiesAPI.delete(id);
+        fetchData();
+      } catch (error) {
+        setError('Failed to delete story');
+      }
+    }
+  };
+
+  const handleToggleLock = async (story) => {
+    try {
+      const newLockedState = !story.assigneeLocked;
+      await storiesAPI.update(story.id, {
+        ...story,
+        assigneeLocked: newLockedState,
+      });
+      fetchData();
+    } catch (error) {
+      setError('Failed to toggle lock');
+    }
+  };
+
+  const handleAutoPlan = async (story) => {
+    if (story.status === 'backlog' || story.status === 'completed') {
+      setError('Cannot auto-plan story in backlog or completed status');
+      return;
+    }
+
+    if (story.assigneeLocked) {
+      setError('Cannot auto-plan story with locked assignee');
+      return;
+    }
+
+    setAutoPlanningStoryId(story.id);
+    setError(null);
+    setSuccessMessage(null);
+
+    try {
+      // Pass the story's current assigneeId and iterationId as constraints
+      // The API will respect these if they exist
+      const response = await autoAssignAPI.assignStory(
+        story.id,
+        story.assigneeId || null,
+        story.iterationId || null
+      );
+
+      if (response.data.assigned) {
+        setSuccessMessage(`Story "${story.name}" assigned successfully! ${response.data.assignment.dayInfo}`);
+        fetchData();
+      } else {
+        setError(response.data.message || 'Could not assign story');
+      }
+    } catch (error) {
+      const errorMessage = error.response?.data?.error || error.response?.data?.message || 'Failed to auto-plan story';
+      setError(errorMessage);
+    } finally {
+      setAutoPlanningStoryId(null);
+    }
+  };
+
+  const handleAutoAssign = async () => {
+    try {
+      setError(null);
+      setSuccessMessage(null);
+      
+      if (!selectedPI && !selectedIteration) {
+        setError('Please select a PI or Iteration for auto-assignment');
+        return;
+      }
+      
+      const response = await autoAssignAPI.assignStories(selectedPI || null, selectedIteration || null);
+      
+      if (response.data.assignments.length > 0) {
+        const assignmentsList = response.data.assignments.map(a => 
+          `${a.storyName} → ${a.employeeName} (${a.dayInfo || 'N/A'})`
+        ).join('\n');
+        setSuccessMessage(
+          `Successfully assigned ${response.data.assignments.length} stories:\n${assignmentsList}\n\n` +
+          `${response.data.unassigned || 0} stories could not be assigned.`
+        );
+      } else {
+        // Show detailed error if nothing was assigned
+        const unassignedReasons = response.data.unassignedStories?.map(s => `${s.storyName}: ${s.reason}`).join(', ') || 'Unknown reason';
+        
+        setError(
+          `No stories could be assigned. ${response.data.unassigned || 0} stories were considered.\n\n` +
+          `Unassigned reasons: ${unassignedReasons}\n\n` +
+          `Please check:\n` +
+          `- Stories have estimated hours or story points\n` +
+          `- Employees have available capacity\n` +
+          `- Employee start dates are valid`
+        );
+      }
+      
+      fetchData();
+      if (response.data.assignments.length > 0) {
+        setTimeout(() => setSuccessMessage(null), 8000);
+      }
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to auto-assign stories');
+    }
+  };
+
+  const handleClearAssignments = async () => {
+    if (!window.confirm(`Are you sure you want to clear all assignments${selectedPI ? ' for this PI' : ''}? This cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setSuccessMessage(null);
+      
+      const response = await autoAssignAPI.clearAssignments(selectedPI || null);
+      
+      setSuccessMessage(response.data.message);
+      fetchData();
+      setTimeout(() => setSuccessMessage(null), 5000);
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to clear assignments');
+    }
+  };
+
+  if (loading) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  return (
+    <Box>
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3} flexWrap="wrap" gap={2}>
+        <Typography variant="h4">Stories</Typography>
+        <Box display="flex" gap={2} alignItems="center" flexWrap="wrap">
+          <FormControl sx={{ minWidth: 200 }} size="small">
+            <InputLabel>Select PI for Auto-Assign</InputLabel>
+            <Select
+              value={selectedPI}
+              onChange={(e) => {
+                setSelectedPI(e.target.value);
+                setSelectedIteration(''); // Clear iteration when PI changes
+              }}
+              label="Select PI for Auto-Assign"
+            >
+              <MenuItem value="">Select PI</MenuItem>
+              {pis.map(pi => (
+                <MenuItem key={pi.id} value={pi.id}>{pi.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl sx={{ minWidth: 200 }} size="small">
+            <InputLabel>Or Select Iteration</InputLabel>
+            <Select
+              value={selectedIteration}
+              onChange={(e) => {
+                setSelectedIteration(e.target.value);
+                setSelectedPI(''); // Clear PI when iteration changes
+              }}
+              label="Or Select Iteration"
+              disabled={!!selectedPI}
+            >
+              <MenuItem value="">Select Iteration</MenuItem>
+              {iterations.map(iter => (
+                <MenuItem key={iter.id} value={iter.id}>ITR{iter.iterationNumber}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Button
+            variant="outlined"
+            color="secondary"
+            startIcon={<AutoAwesomeIcon />}
+            onClick={handleAutoAssign}
+            disabled={!selectedPI && !selectedIteration}
+          >
+            Auto-Assign {selectedPI ? `(PI)` : selectedIteration ? `(ITR${iterations.find(i => i.id === selectedIteration)?.iterationNumber || ''})` : ''}
+          </Button>
+          <Button
+            variant="outlined"
+            color="warning"
+            startIcon={<ClearAllIcon />}
+            onClick={handleClearAssignments}
+          >
+            Clear Assignments {selectedPI ? '(PI)' : '(All)'}
+          </Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
+            Add Story
+          </Button>
+        </Box>
+      </Box>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+
+      {successMessage && (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccessMessage(null)}>
+          {successMessage}
+        </Alert>
+      )}
+
+      <TableContainer component={Paper}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableCell>Name</TableCell>
+              <TableCell>Epic</TableCell>
+              <TableCell>Epic Priority</TableCell>
+              <TableCell>Story Points</TableCell>
+              <TableCell>Est (h)</TableCell>
+              <TableCell>Priority</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Assignee</TableCell>
+              <TableCell>Iteration</TableCell>
+              <TableCell>Days</TableCell>
+              <TableCell>Locked</TableCell>
+              <TableCell align="right">Actions</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {stories.map((story) => {
+              const epic = epics.find(e => e.id === story.epicId);
+              const assignee = employees.find(e => e.id === story.assigneeId);
+              const iteration = iterations.find(i => i.id === story.iterationId);
+              return (
+                <TableRow key={story.id}>
+                  <TableCell>{story.name}</TableCell>
+                  <TableCell>{epic?.name || '-'}</TableCell>
+                  <TableCell>
+                    {epic?.priority ? (
+                      <Chip label={`P${epic.priority}`} size="small" color="primary" variant="outlined" />
+                    ) : '-'}
+                  </TableCell>
+                  <TableCell>{story.storyPoints || '-'}</TableCell>
+                  <TableCell>{story.estimatedHours ? `${story.estimatedHours}h` : '-'}</TableCell>
+                  <TableCell>
+                    <Chip label={`P${story.priority}`} size="small" />
+                  </TableCell>
+                  <TableCell>
+                    <Chip 
+                      label={story.status} 
+                      size="small" 
+                      color={
+                        story.status === 'completed' ? 'success' :
+                        story.status === 'inProgress' ? 'primary' :
+                        story.status === 'planned' ? 'warning' :
+                        'default'
+                      } 
+                    />
+                  </TableCell>
+                  <TableCell>{assignee?.name || '-'}</TableCell>
+                  <TableCell>
+                    {story.spansIterations && story.endIterationNumber && iteration ? (
+                      `ITR${iteration.iterationNumber} → ITR${story.endIterationNumber}`
+                    ) : story.spansIterations && story.endIterationNumber ? (
+                      // Fallback: if iteration is null but spanning fields are set (shouldn't happen after fix)
+                      `ITR? → ITR${story.endIterationNumber}`
+                    ) : iteration ? (
+                      `ITR${iteration.iterationNumber}`
+                    ) : '-'}
+                  </TableCell>
+                  <TableCell>
+                    {story.startDay && story.endDay && story.startDate && story.endDate ? (
+                      story.spansIterations && story.endIterationNumber && iteration ? (
+                        `ITR${iteration.iterationNumber} D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+                      ) : story.spansIterations && story.endIterationNumber ? (
+                        // Fallback: if iteration is null but spanning fields are set
+                        `ITR? D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+                      ) : (
+                        `D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+                      )
+                    ) : '-'}
+                  </TableCell>
+                  <TableCell>
+                    <IconButton
+                      size="small"
+                      onClick={() => handleToggleLock(story)}
+                      color={story.assigneeLocked ? 'primary' : 'default'}
+                      title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+                    >
+                      {story.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+                    </IconButton>
+                  </TableCell>
+                  <TableCell align="right">
+                    <IconButton
+                      size="small"
+                      onClick={() => handleAutoPlan(story)}
+                      disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || story.assigneeLocked}
+                      title={
+                        story.status === 'backlog' || story.status === 'completed'
+                          ? 'Cannot auto-plan story in this status'
+                          : story.assigneeLocked
+                          ? 'Cannot auto-plan story with locked assignee'
+                          : 'Auto-plan this story (respects existing assignee and iteration)'
+                      }
+                      color="primary"
+                    >
+                      {autoPlanningStoryId === story.id ? (
+                        <CircularProgress size={20} />
+                      ) : (
+                        <AutoAwesomeIcon fontSize="small" />
+                      )}
+                    </IconButton>
+                    <IconButton size="small" onClick={() => handleOpen(story)}>
+                      <EditIcon />
+                    </IconButton>
+                    <IconButton size="small" onClick={() => handleDelete(story.id)}>
+                      <DeleteIcon />
+                    </IconButton>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
+        <DialogTitle>{editing ? 'Edit Story' : 'Add Story'}</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <TextField
+              fullWidth
+              label="Name"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              margin="normal"
+              required
+            />
+            <TextField
+              fullWidth
+              label="Description"
+              multiline
+              rows={3}
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              margin="normal"
+            />
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Epic</InputLabel>
+              <Select
+                value={formData.epicId}
+                onChange={(e) => setFormData({ ...formData, epicId: e.target.value })}
+                label="Epic"
+              >
+                <MenuItem value="">None</MenuItem>
+                {epics.map(epic => (
+                  <MenuItem key={epic.id} value={epic.id}>{epic.name}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              fullWidth
+              label="Story Points"
+              type="number"
+              value={formData.storyPoints}
+              onChange={(e) => setFormData({ ...formData, storyPoints: e.target.value })}
+              margin="normal"
+            />
+            <TextField
+              fullWidth
+              label="Priority"
+              type="number"
+              value={formData.priority}
+              onChange={(e) => setFormData({ ...formData, priority: parseInt(e.target.value) || 0 })}
+              margin="normal"
+              inputProps={{ min: 1 }}
+              required
+              helperText="Enter priority as an integer (lower number = higher priority)"
+            />
+            <TextField
+              fullWidth
+              select
+              label="Status"
+              value={formData.status}
+              onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+              margin="normal"
+            >
+              <MenuItem value="backlog">Backlog</MenuItem>
+              <MenuItem value="planned">Planned</MenuItem>
+              <MenuItem value="inProgress">In Progress</MenuItem>
+              <MenuItem value="completed">Completed</MenuItem>
+            </TextField>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Assignee</InputLabel>
+              <Select
+                value={formData.assigneeId}
+                onChange={(e) => setFormData({ ...formData, assigneeId: e.target.value })}
+                label="Assignee"
+              >
+                <MenuItem value="">Unassigned</MenuItem>
+                {employees.map(emp => (
+                  <MenuItem key={emp.id} value={emp.id}>{emp.name}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Iteration</InputLabel>
+              <Select
+                value={formData.iterationId}
+                onChange={(e) => setFormData({ ...formData, iterationId: e.target.value })}
+                label="Iteration"
+              >
+                <MenuItem value="">Unassigned</MenuItem>
+                {iterations.map(iter => (
+                  <MenuItem key={iter.id} value={iter.id}>ITR{iter.iterationNumber}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              fullWidth
+              select
+              label="Task Type"
+              value={formData.taskType}
+              onChange={(e) => setFormData({ ...formData, taskType: e.target.value })}
+              margin="normal"
+            >
+              <MenuItem value="development">Development</MenuItem>
+              <MenuItem value="maintenance">Maintenance</MenuItem>
+              <MenuItem value="improvement">Improvement</MenuItem>
+            </TextField>
+            <TextField
+              fullWidth
+              label="Estimated Hours"
+              type="number"
+              value={formData.estimatedHours}
+              onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value })}
+              margin="normal"
+            />
+            {editing && editing.assigneeId && (
+              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
+                <Box display="flex" alignItems="center" gap={1}>
+                  <IconButton
+                    size="small"
+                    onClick={() => {
+                      const newLocked = !editing.assigneeLocked;
+                      setEditing({ ...editing, assigneeLocked: newLocked });
+                      handleToggleLock({ ...editing, assigneeLocked: newLocked });
+                    }}
+                    color={editing.assigneeLocked ? 'primary' : 'default'}
+                  >
+                    {editing.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+                  </IconButton>
+                  <Typography variant="body2">
+                    {editing.assigneeLocked 
+                      ? 'Assignee is locked - auto-assign will not change this assignment'
+                      : 'Click to lock assignee - prevents auto-assign from changing this assignment'}
+                  </Typography>
+                </Box>
+              </Box>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleClose}>Cancel</Button>
+          <Button onClick={handleSubmit} variant="contained">
+            {editing ? 'Update' : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
+
+export default StoriesPage;
+
