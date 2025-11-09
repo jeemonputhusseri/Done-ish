@@ -9,6 +9,12 @@ import {
   IconButton,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import InboxIcon from '@mui/icons-material/Inbox';
+import FolderIcon from '@mui/icons-material/Folder';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import Collapse from '@mui/material/Collapse';
 import StoryCard from './StoryCard';
 
 function IterationColumn({ iteration, iterations, stories, capacities, onStoryUpdate, onEdit }) {
@@ -48,19 +54,32 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
     <Paper
       ref={drop}
       sx={{
-        p: 2,
+        p: 3,
         minHeight: '600px',
-        backgroundColor: isOver ? 'action.hover' : 'background.paper',
-        border: isOver ? '2px dashed' : '1px solid',
+        backgroundColor: isOver ? 'rgba(99, 102, 241, 0.05)' : 'background.paper',
+        border: '2px solid',
         borderColor: isOver ? 'primary.main' : 'divider',
+        borderRadius: 3,
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        position: 'relative',
+        '&::before': isOver ? {
+          content: '""',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '4px',
+          background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
+          borderRadius: '12px 12px 0 0',
+        } : {},
       }}
     >
-      <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={1}>
+      <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2}>
         <Box>
-          <Typography variant="h6" gutterBottom>
+          <Typography variant="h6" fontWeight={700} color="text.primary" gutterBottom>
             ITR{iteration.iterationNumber}
           </Typography>
-          <Typography variant="body2" color="textSecondary" gutterBottom>
+          <Typography variant="body2" color="text.secondary" gutterBottom>
             {new Date(iteration.startDate).toLocaleDateString()} - {new Date(iteration.endDate).toLocaleDateString()}
           </Typography>
           {iteration.goal && (
@@ -77,24 +96,45 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
       </Box>
       
       {iterationCapacity && (
-        <Box sx={{ my: 2 }}>
-          <Box display="flex" justifyContent="space-between" mb={1}>
-            <Typography variant="caption">
+        <Box sx={{ my: 2.5, p: 2, bgcolor: 'grey.50', borderRadius: 2 }}>
+          <Box display="flex" justifyContent="space-between" alignItems="center" mb={1.5}>
+            <Typography variant="body2" fontWeight={600} color="text.primary">
               Capacity Utilization
             </Typography>
-            <Typography variant="caption" fontWeight="bold">
+            <Typography 
+              variant="body2" 
+              fontWeight={700}
+              color={utilization > 100 ? 'error.main' : utilization > 80 ? 'warning.main' : 'success.main'}
+            >
               {utilization.toFixed(1)}%
             </Typography>
           </Box>
           <LinearProgress
             variant="determinate"
             value={Math.min(utilization, 100)}
-            color={utilization > 100 ? 'error' : utilization > 80 ? 'warning' : 'primary'}
-            sx={{ height: 8, borderRadius: 4 }}
+            color={utilization > 100 ? 'error' : utilization > 80 ? 'warning' : 'success'}
+            sx={{ 
+              height: 10, 
+              borderRadius: 5,
+              backgroundColor: 'grey.200',
+              '& .MuiLinearProgress-bar': {
+                borderRadius: 5,
+              },
+            }}
           />
           {utilization > 100 && (
-            <Alert severity="error" sx={{ mt: 1 }} size="small">
-              Over-allocated!
+            <Alert 
+              severity="error" 
+              sx={{ 
+                mt: 1.5,
+                borderRadius: 2,
+                '& .MuiAlert-icon': {
+                  alignItems: 'center',
+                },
+              }} 
+              size="small"
+            >
+              Over-allocated! Consider redistributing work.
             </Alert>
           )}
         </Box>
@@ -195,23 +235,49 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
   );
 }
 
-function UnassignedStoriesSection({ stories, onStoryUpdate }) {
+function StorySection({ title, stories, onStoryUpdate, status, icon, color }) {
+  // Keep sections collapsed by default
+  const [expanded, setExpanded] = React.useState(false);
   const [{ isOver }, drop] = useDrop({
     accept: 'story',
     drop: (item, monitor) => {
       const draggedStory = stories.find(s => s.id === item.id);
-      // Only update if the story is currently assigned to an iteration
-      if (draggedStory && (draggedStory.iterationId || item.iterationId)) {
-        // Clear iteration assignment to make it unassigned
-        onStoryUpdate(item.id, { 
-          iterationId: null,
-          startDate: null,
-          endDate: null,
-          startDay: null,
-          endDay: null,
-          spansIterations: 0,
-          endIterationNumber: null
-        });
+      if (draggedStory) {
+        // Update story based on section
+        if (status === 'unassigned') {
+          // Clear iteration assignment to make it unassigned
+          onStoryUpdate(item.id, { 
+            iterationId: null,
+            startDate: null,
+            endDate: null,
+            startDay: null,
+            endDay: null,
+            spansIterations: 0,
+            endIterationNumber: null,
+            status: 'planned'
+          });
+        } else if (status === 'completed') {
+          // Mark as completed
+          onStoryUpdate(item.id, { 
+            status: 'completed'
+          });
+        } else if (status === 'backlog') {
+          // Move to backlog
+          onStoryUpdate(item.id, { 
+            iterationId: null,
+            startDate: null,
+            endDate: null,
+            startDay: null,
+            endDay: null,
+            spansIterations: 0,
+            endIterationNumber: null,
+            status: 'backlog'
+          });
+        }
+      }
+      // Auto-expand when dropping a story
+      if (!expanded) {
+        setExpanded(true);
       }
     },
     collect: (monitor) => ({
@@ -219,9 +285,10 @@ function UnassignedStoriesSection({ stories, onStoryUpdate }) {
     }),
   });
 
-  const unassignedStories = stories.filter(s => !s.iterationId);
-
-  if (unassignedStories.length === 0 && !isOver) {
+  // Always show the section if it has stories or if something is being dragged over it
+  const shouldShow = stories.length > 0 || isOver;
+  
+  if (!shouldShow) {
     return null;
   }
 
@@ -229,29 +296,119 @@ function UnassignedStoriesSection({ stories, onStoryUpdate }) {
     <Paper 
       ref={drop}
       sx={{ 
-        p: 2, 
-        mb: 3, 
-        bgcolor: isOver ? 'action.hover' : 'grey.100',
-        border: isOver ? '2px dashed' : '1px solid',
-        borderColor: isOver ? 'primary.main' : 'divider',
-        minHeight: isOver ? '100px' : 'auto'
+        p: 3, 
+        mb: 3,
+        background: isOver 
+          ? `linear-gradient(135deg, ${color}15 0%, ${color}08 100%)`
+          : 'background.paper',
+        border: '2px solid',
+        borderColor: isOver ? color : 'divider',
+        borderRadius: 3,
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        position: 'relative',
+        minHeight: isOver ? '120px' : 'auto',
+        '&::before': isOver ? {
+          content: '""',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '4px',
+          background: `linear-gradient(90deg, ${color} 0%, ${color}dd 100%)`,
+          borderRadius: '12px 12px 0 0',
+        } : {},
       }}
     >
-      <Typography variant="h6" gutterBottom>
-        Unassigned Stories ({unassignedStories.length})
-      </Typography>
-      {unassignedStories.length > 0 ? (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-          {unassignedStories.map(story => (
-            <StoryCard key={story.id} story={story} onUpdate={onStoryUpdate} />
-          ))}
+      <Box display="flex" alignItems="center" justifyContent="space-between" mb={expanded ? 2 : 0}>
+        <Box display="flex" alignItems="center" flex={1}>
+          {icon && (
+            <Box
+              sx={{
+                p: 1,
+                borderRadius: 1.5,
+                backgroundColor: `${color}20`,
+                color: color,
+                mr: 1.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {icon}
+            </Box>
+          )}
+          <Typography variant="h6" fontWeight={700} color="text.primary">
+            {title} ({stories.length})
+          </Typography>
         </Box>
-      ) : isOver ? (
-        <Typography variant="body2" color="textSecondary" sx={{ py: 2, textAlign: 'center' }}>
-          Drop story here to unassign
-        </Typography>
-      ) : null}
+        <IconButton
+          onClick={() => setExpanded(!expanded)}
+          size="small"
+          sx={{
+            color: 'text.secondary',
+            '&:hover': {
+              backgroundColor: 'action.hover',
+              color: color,
+            },
+            transition: 'all 0.2s ease',
+          }}
+        >
+          {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+        </IconButton>
+      </Box>
+      <Collapse in={expanded} timeout="auto" unmountOnExit>
+        {stories.length > 0 ? (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
+            {stories.map(story => (
+              <StoryCard key={story.id} story={story} onUpdate={onStoryUpdate} />
+            ))}
+          </Box>
+        ) : isOver ? (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center', fontStyle: 'italic' }}>
+            Drop story here to move to {title.toLowerCase()}
+          </Typography>
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center', fontStyle: 'italic' }}>
+            No stories in this section
+          </Typography>
+        )}
+      </Collapse>
     </Paper>
+  );
+}
+
+function StoriesSections({ stories, onStoryUpdate }) {
+  const unassignedStories = stories.filter(s => !s.iterationId && s.status !== 'completed' && s.status !== 'backlog');
+  const completedStories = stories.filter(s => s.status === 'completed');
+  const backlogStories = stories.filter(s => s.status === 'backlog');
+
+  return (
+    <Box>
+      <StorySection
+        title="Unassigned Stories"
+        stories={unassignedStories}
+        onStoryUpdate={onStoryUpdate}
+        status="unassigned"
+        color="#6366f1"
+        icon={<InboxIcon sx={{ fontSize: 20 }} />}
+      />
+      <StorySection
+        title="Backlog Stories"
+        stories={backlogStories}
+        onStoryUpdate={onStoryUpdate}
+        status="backlog"
+        color="#64748b"
+        icon={<FolderIcon sx={{ fontSize: 20 }} />}
+      />
+      <StorySection
+        title="Completed Stories"
+        stories={completedStories}
+        onStoryUpdate={onStoryUpdate}
+        status="completed"
+        color="#10b981"
+        icon={<CheckCircleIcon sx={{ fontSize: 20 }} />}
+      />
+    </Box>
   );
 }
 
@@ -267,7 +424,7 @@ function PlanningBoard({ pi, iterations, stories, capacities, onStoryUpdate, onI
         </Typography>
       </Box>
 
-      <UnassignedStoriesSection stories={stories} onStoryUpdate={onStoryUpdate} />
+      <StoriesSections stories={stories} onStoryUpdate={onStoryUpdate} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 2 }}>
         {iterations.map(iteration => (

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDb } = require('../database/init');
-const { parseISO, format, eachDayOfInterval, isAfter } = require('date-fns');
+const { parseISO, format, eachDayOfInterval, isAfter, addDays } = require('date-fns');
 const { getCapacityForIteration } = require('../utils/capacityCalculator');
 const { getEmployeeStorySchedule, findAvailableDays, isWorkingDay } = require('../utils/dayScheduler');
 
@@ -71,7 +71,10 @@ router.post('/stories', async (req, res) => {
       }
       
       console.log(`Found ${stories.length} stories for planning`);
+      
+      // Log all story names for debugging
       if (stories.length > 0) {
+        console.log('Stories found:', stories.map(s => s.name).join(', '));
         console.log('Sample story:', {
           id: stories[0].id,
           name: stories[0].name,
@@ -81,6 +84,24 @@ router.post('/stories', async (req, res) => {
           estimatedHours: stories[0].estimatedHours,
           storyPoints: stories[0].storyPoints,
         });
+        
+        // Check if "fasdfas" is in the list
+        const fasdfasStory = stories.find(s => s.name && s.name.toLowerCase().includes('fasdfas'));
+        if (fasdfasStory) {
+          console.log('✓ Found "fasdfas" in stories list:', {
+            id: fasdfasStory.id,
+            name: fasdfasStory.name,
+            status: fasdfasStory.status,
+            estimatedHours: fasdfasStory.estimatedHours,
+            storyPoints: fasdfasStory.storyPoints,
+            assigneeId: fasdfasStory.assigneeId,
+            iterationId: fasdfasStory.iterationId,
+            startDay: fasdfasStory.startDay,
+            endDay: fasdfasStory.endDay,
+          });
+        } else {
+          console.log('✗ "fasdfas" NOT found in stories list - may be filtered out by query');
+        }
       }
 
       // Get all employees
@@ -238,57 +259,408 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     }
   }
 
-  // Sort stories by priority: Epic priority first (P1=1 is highest), then story priority (P1=1 is highest)
-  // Lower number = higher priority, so P1 (1) comes before P2 (2), etc.
-  const sortedStories = [...stories].sort((a, b) => {
-    // First compare epic priority (lower number = higher priority)
-    const epicPriorityA = a.epicPriority ?? 999; // Use nullish coalescing
-    const epicPriorityB = b.epicPriority ?? 999;
-    if (epicPriorityA !== epicPriorityB) {
-      return epicPriorityA - epicPriorityB; // P1 (1) < P2 (2), so P1 comes first
+  // IMPORTANT: Sort stories to ensure dependencies are assigned BEFORE dependent stories
+  // This ensures that when we check for dependencies, they already have endDate set
+  // First, build a dependency graph to understand the order
+  const dependencyMap = new Map(); // storyId -> [dependsOnStoryId, ...]
+  const dependentMap = new Map(); // dependsOnStoryId -> [storyId, ...]
+  
+  // Build dependency maps
+  for (const story of stories) {
+    const deps = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT dependsOnStoryId FROM storyDependencies WHERE storyId = ?`,
+        [story.id],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    const depIds = deps.map(d => d.dependsOnStoryId);
+    dependencyMap.set(story.id, depIds);
+    
+    for (const depId of depIds) {
+      if (!dependentMap.has(depId)) {
+        dependentMap.set(depId, []);
+      }
+      dependentMap.get(depId).push(story.id);
     }
-    // If epic priorities are equal, compare story priority
-    const storyPriorityA = a.priority ?? 999;
-    const storyPriorityB = b.priority ?? 999;
-    if (storyPriorityA !== storyPriorityB) {
-      return storyPriorityA - storyPriorityB; // P1 (1) < P2 (2), so P1 comes first
+  }
+  
+  // Topological sort: stories without dependencies first, then their dependents
+  const sortedStories = [];
+  const processed = new Set();
+  const inProgress = new Set();
+  
+  function processStory(story) {
+    if (processed.has(story.id)) return;
+    if (inProgress.has(story.id)) return; // Circular dependency protection
+    
+    inProgress.add(story.id);
+    
+    // Process dependencies first
+    const deps = dependencyMap.get(story.id) || [];
+    for (const depId of deps) {
+      const depStory = stories.find(s => s.id === depId);
+      if (depStory && !processed.has(depId)) {
+        processStory(depStory);
+      }
     }
-    // If both priorities are equal, use creation date (older first)
-    return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
-  });
+    
+    inProgress.delete(story.id);
+    processed.add(story.id);
+    sortedStories.push(story);
+  }
+  
+  // Process all stories
+  for (const story of stories) {
+    processStory(story);
+  }
+  
+  // For stories that couldn't be sorted (circular dependencies or missing dependencies),
+  // fall back to priority-based sorting
+  const remainingStories = stories.filter(s => !processed.has(s.id));
+  if (remainingStories.length > 0) {
+    console.log(`  ⚠️ ${remainingStories.length} stories couldn't be dependency-sorted, using priority sort`);
+    remainingStories.sort((a, b) => {
+      const epicPriorityA = a.epicPriority ?? 999;
+      const epicPriorityB = b.epicPriority ?? 999;
+      if (epicPriorityA !== epicPriorityB) {
+        return epicPriorityA - epicPriorityB;
+      }
+      const storyPriorityA = a.priority ?? 999;
+      const storyPriorityB = b.priority ?? 999;
+      if (storyPriorityA !== storyPriorityB) {
+        return storyPriorityA - storyPriorityB;
+      }
+      return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+    });
+    sortedStories.push(...remainingStories);
+  }
+  
+  console.log(`  📋 Sorted ${sortedStories.length} stories (dependencies first, then dependents)`);
+
+  // Helper function to get the latest dependency end date
+  // Returns the date after which the story can start (one day after the latest dependency ends)
+  // Also checks assignments array for dependencies assigned in this run
+  async function getDependencyStartDate(storyId, db, assignmentsArray = []) {
+    let latestEndDate = null;
+    
+    // Check story dependencies (only those with endDate - planned dependencies)
+    const storyDeps = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sd.dependsOnStoryId, s.endDate, s.name
+         FROM storyDependencies sd 
+         JOIN stories s ON sd.dependsOnStoryId = s.id 
+         WHERE sd.storyId = ? AND s.endDate IS NOT NULL`,
+        [storyId],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    console.log(`    [getDependencyStartDate] Found ${storyDeps.length} planned story dependencies for story ${storyId}`);
+    
+    // Find the latest end date from story dependencies
+    for (const dep of storyDeps) {
+      if (dep.endDate) {
+        const depEndDate = parseISO(dep.endDate);
+        console.log(`    [getDependencyStartDate] Story dependency "${dep.name}" ends on ${dep.endDate}`);
+        if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
+          latestEndDate = depEndDate;
+          console.log(`    [getDependencyStartDate] Latest end date updated to ${dep.endDate}`);
+        }
+      }
+    }
+    
+    // IMPORTANT: Also check assignments array for dependencies assigned in this run
+    // This handles the case where both stories are being assigned in the same run
+    const storyDepsInRun = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sd.dependsOnStoryId, s.name
+         FROM storyDependencies sd 
+         JOIN stories s ON sd.dependsOnStoryId = s.id 
+         WHERE sd.storyId = ?`,
+        [storyId],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    for (const dep of storyDepsInRun) {
+      // Check if this dependency was assigned in this run
+      const depAssignment = assignmentsArray.find(a => a.storyId === dep.dependsOnStoryId);
+      if (depAssignment && depAssignment.endDate) {
+        const depEndDate = parseISO(depAssignment.endDate);
+        console.log(`    [getDependencyStartDate] Story dependency "${dep.name}" was assigned in this run, ends on ${depAssignment.endDate}`);
+        if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
+          latestEndDate = depEndDate;
+          console.log(`    [getDependencyStartDate] Latest end date updated to ${depAssignment.endDate} (from current run)`);
+        }
+      }
+    }
+    
+    // Check epic dependencies
+    const epicDeps = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sed.dependsOnEpicId, e.name
+         FROM storyEpicDependencies sed 
+         JOIN epics e ON sed.dependsOnEpicId = e.id
+         WHERE sed.storyId = ?`,
+        [storyId],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    console.log(`    [getDependencyStartDate] Found ${epicDeps.length} epic dependencies for story ${storyId}`);
+    
+    // For epic dependencies, find the latest end date of all stories in the epic
+    for (const epicDep of epicDeps) {
+      console.log(`    [getDependencyStartDate] Checking epic dependency "${epicDep.name}" (ID: ${epicDep.dependsOnEpicId})`);
+      
+      // First, get all stories in the epic from database
+      const epicStories = await new Promise((resolve, reject) => {
+        db.all(
+          "SELECT id, endDate FROM stories WHERE epicId = ? AND endDate IS NOT NULL",
+          [epicDep.dependsOnEpicId],
+          (err, rows) => {
+            if (err) reject(err);
+            else resolve(rows || []);
+          }
+        );
+      });
+      
+      console.log(`    [getDependencyStartDate] Epic "${epicDep.name}" has ${epicStories.length} planned stories in database`);
+      
+      // Check end dates from database
+      for (const epicStory of epicStories) {
+        if (epicStory.endDate) {
+          const epicStoryEndDate = parseISO(epicStory.endDate);
+          console.log(`    [getDependencyStartDate] Epic story ${epicStory.id} ends on ${epicStory.endDate}`);
+          if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
+            latestEndDate = epicStoryEndDate;
+            console.log(`    [getDependencyStartDate] Latest end date updated to ${epicStory.endDate}`);
+          }
+        }
+      }
+      
+      // IMPORTANT: Also check assignments array for epic stories assigned in this run
+      // Get all stories in the epic (even if not planned yet)
+      const allEpicStories = await new Promise((resolve, reject) => {
+        db.all(
+          "SELECT id FROM stories WHERE epicId = ?",
+          [epicDep.dependsOnEpicId],
+          (err, rows) => {
+            if (err) reject(err);
+            else resolve(rows || []);
+          }
+        );
+      });
+      
+      for (const epicStory of allEpicStories) {
+        // Check if this epic story was assigned in this run
+        const epicStoryAssignment = assignmentsArray.find(a => a.storyId === epicStory.id);
+        if (epicStoryAssignment && epicStoryAssignment.endDate) {
+          const epicStoryEndDate = parseISO(epicStoryAssignment.endDate);
+          console.log(`    [getDependencyStartDate] Epic story ${epicStory.id} was assigned in this run, ends on ${epicStoryAssignment.endDate}`);
+          if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
+            latestEndDate = epicStoryEndDate;
+            console.log(`    [getDependencyStartDate] Latest end date updated to ${epicStoryAssignment.endDate} (from current run)`);
+          }
+        }
+      }
+    }
+    
+    // If we have a dependency end date, return the next working day (after dependency completes)
+    if (latestEndDate) {
+      // Add one day to get the start date for the dependent story
+      // Use date-fns addDays to handle edge cases (month/year boundaries)
+      const nextDay = addDays(latestEndDate, 1);
+      const startDate = format(nextDay, 'yyyy-MM-dd');
+      console.log(`    [getDependencyStartDate] Calculated dependency start date: ${startDate} (one day after ${format(latestEndDate, 'yyyy-MM-dd')})`);
+      return startDate;
+    }
+    
+    console.log(`    [getDependencyStartDate] No dependency start date found (no planned dependencies)`);
+    return null; // No dependencies or dependencies don't have end dates yet
+  }
 
   // Assign stories in priority order, always trying the earliest iteration first
   // This ensures ITR1 fills up before moving to ITR2
+  console.log(`\n=== Processing ${sortedStories.length} stories for assignment ===`);
+  
+  // Check if "fasdfas" is in the sorted stories
+  const fasdfasStory = sortedStories.find(s => s.name && s.name.toLowerCase().includes('fasdfas'));
+  if (fasdfasStory) {
+    console.log(`\n🔍 "fasdfas" found in sorted stories at position ${sortedStories.indexOf(fasdfasStory) + 1}`);
+  }
+  
   for (const story of sortedStories) {
     // Skip if story was already assigned in this run
     const alreadyAssigned = assignments.find(a => a.storyId === story.id);
     if (alreadyAssigned) {
+      console.log(`  ⏭ Skipping "${story.name}" - already assigned in this run`);
       continue;
     }
     
     // Skip if already fully planned (has assignee, iteration, and day info)
     if (story.assigneeId && story.assigneeId !== '' && 
         story.iterationId && story.startDay != null && story.endDay != null) {
+      console.log(`  ✓ Skipping "${story.name}" - already fully planned`);
       continue;
     }
     
     // Skip if locked
     if (story.assigneeId && story.assigneeLocked) {
+      console.log(`  🔒 Skipping "${story.name}" - assignee is locked`);
       continue;
     }
     
     // Skip if backlog or completed
     if (story.status === 'backlog' || story.status === 'completed') {
+      console.log(`  ⏭ Skipping "${story.name}" - status is ${story.status}`);
       continue;
+    }
+
+    // Get dependency start date (when dependencies finish, this story can start)
+    // Pass assignments array to check for dependencies assigned in this run
+    console.log(`\n  🔍 Checking dependencies for "${story.name}" (ID: ${story.id})...`);
+    console.log(`  🔍 Current assignments count: ${assignments.length}`);
+    if (assignments.length > 0) {
+      console.log(`  🔍 Recent assignments:`, assignments.slice(-3).map(a => `${a.storyName} (${a.storyId}) ends ${a.endDate || 'N/A'}`).join(', '));
+    }
+    
+    // First, verify the dependency relationship exists in the database
+    const dependencyCheck = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sd.dependsOnStoryId, s.name as depName, s.endDate as depEndDate
+         FROM storyDependencies sd 
+         JOIN stories s ON sd.dependsOnStoryId = s.id 
+         WHERE sd.storyId = ?`,
+        [story.id],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    if (dependencyCheck.length > 0) {
+      console.log(`  🔍 Found ${dependencyCheck.length} dependency relationship(s) in database:`);
+      dependencyCheck.forEach(dep => {
+        console.log(`    - Depends on "${dep.depName}" (ID: ${dep.dependsOnStoryId}), endDate: ${dep.depEndDate || 'NOT PLANNED'}`);
+      });
+    } else {
+      console.log(`  ⚠️ No dependency relationships found in database for "${story.name}" (ID: ${story.id})`);
+    }
+    
+    const dependencyStartDate = await getDependencyStartDate(story.id, db, assignments);
+    console.log(`  🔍 Dependency start date for "${story.name}": ${dependencyStartDate || 'NONE'}`);
+    
+    // Get all dependencies for logging
+    const allStoryDeps = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sd.dependsOnStoryId, s.endDate, s.name, s.status
+         FROM storyDependencies sd 
+         JOIN stories s ON sd.dependsOnStoryId = s.id 
+         WHERE sd.storyId = ?`,
+        [story.id],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    const allEpicDeps = await new Promise((resolve, reject) => {
+      db.all(
+        `SELECT sed.dependsOnEpicId, e.name 
+         FROM storyEpicDependencies sed 
+         JOIN epics e ON sed.dependsOnEpicId = e.id 
+         WHERE sed.storyId = ?`,
+        [story.id],
+        (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows || []);
+        }
+      );
+    });
+    
+    const totalDependencies = allStoryDeps.length + allEpicDeps.length;
+    console.log(`  🔍 Found ${totalDependencies} dependencies for "${story.name}" (${allStoryDeps.length} story, ${allEpicDeps.length} epic)`);
+    
+    // Log dependency information for debugging
+    if (totalDependencies > 0) {
+      console.log(`  🔗 "${story.name}" has ${totalDependencies} dependencies:`);
+      allStoryDeps.forEach(dep => {
+        console.log(`    - Story: "${dep.name}" (ID: ${dep.dependsOnStoryId}, endDate: ${dep.endDate || 'NOT PLANNED'}, status: ${dep.status})`);
+      });
+      allEpicDeps.forEach(dep => {
+        console.log(`    - Epic: "${dep.name}" (ID: ${dep.dependsOnEpicId})`);
+      });
+    } else {
+      console.log(`  ℹ️ "${story.name}" has no dependencies`);
+    }
+    
+    // IMPORTANT: Dependencies are scheduling constraints, NOT blockers
+    // - If dependency is planned (has endDate), schedule this story AFTER it completes
+    // - If dependency is NOT planned yet, still allow this story to be planned (without dependency constraint)
+    //   When the dependency gets planned later, we can update this story's schedule
+    
+    // Use dependency start date if available, otherwise use existing plannedStartDate or epic start date
+    const finalPlannedStartDate = dependencyStartDate || story.plannedStartDate || story.epicStartDate || null;
+    console.log(`  📅 Final planned start date for "${story.name}": ${finalPlannedStartDate || 'NONE (no constraint)'}`);
+    
+    if (dependencyStartDate) {
+      console.log(`  📅 "${story.name}" will start after dependencies complete (${dependencyStartDate})`);
+    } else if (totalDependencies > 0) {
+      // Story has dependencies but they're not planned yet - still allow planning
+      const unplannedStoryDeps = allStoryDeps.filter(d => !d.endDate);
+      const unplannedEpicDeps = [];
+      
+      for (const epicDep of allEpicDeps) {
+        const epicStories = await new Promise((resolve, reject) => {
+          db.all(
+            "SELECT endDate FROM stories WHERE epicId = ?",
+            [epicDep.dependsOnEpicId],
+            (err, rows) => {
+              if (err) reject(err);
+              else resolve(rows || []);
+            }
+          );
+        });
+        
+        if (epicStories.length === 0 || epicStories.some(s => !s.endDate)) {
+          unplannedEpicDeps.push(epicDep.name);
+        }
+      }
+      
+      if (unplannedStoryDeps.length > 0 || unplannedEpicDeps.length > 0) {
+        const unplannedNames = [
+          ...unplannedStoryDeps.map(d => d.name),
+          ...unplannedEpicDeps
+        ].join(', ');
+        console.log(`  ⚠️ "${story.name}" has unplanned dependencies (${unplannedNames}) - will be scheduled normally (can be updated when dependencies are planned)`);
+      }
     }
 
     // Skip if story doesn't have estimated hours or story points
     const storyHours = story.estimatedHours || (story.storyPoints ? story.storyPoints * 8 : 0);
     if (!storyHours || storyHours <= 0) {
+      console.log(`  ⏭ Skipping "${story.name}" - no estimated hours or story points`);
       continue; // Skip stories without time estimates
     }
     
-    console.log(`\nAssigning story: "${story.name}" (P${story.priority || 'X'}, Epic P${story.epicPriority || 'X'}, ${storyHours}h)`);
+    console.log(`\n📋 Assigning story: "${story.name}" (P${story.priority || 'X'}, Epic P${story.epicPriority || 'X'}, ${storyHours}h)`);
     
     // Track if story was assigned
     let storyAssigned = false;
@@ -318,8 +690,8 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
           // Get existing schedule for this employee
           const schedule = employeeSchedules.get(employee.id) || new Map();
 
-          // Determine planned start date: story.plannedStartDate takes precedence, else epic.startDate
-          const plannedStartDate = story.plannedStartDate || story.epicStartDate || null;
+          // Use the final planned start date (includes dependency constraints)
+          const plannedStartDate = finalPlannedStartDate;
 
           // Find available days - P1 stories can overlap iterations
           // Pass all iterations to allow cross-iteration assignments
@@ -537,9 +909,42 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     // Log if story couldn't be assigned after trying all iterations
     if (!storyAssigned) {
       const daysNeeded = Math.ceil(storyHours / 8); // Approximate days needed
+      let reason = 'No available capacity across all iterations';
+      
+      // Check if dependency start date constraint might be causing issues
+      if (finalPlannedStartDate) {
+        const depStartDate = parseISO(finalPlannedStartDate);
+        const piStartDate = pi ? parseISO(pi.startDate) : null;
+        const piEndDate = pi ? parseISO(pi.endDate) : null;
+        
+        if (piStartDate && piEndDate && isAfter(depStartDate, piEndDate)) {
+          reason = `Dependency start date (${finalPlannedStartDate}) is after PI end date`;
+        } else if (piStartDate && isAfter(depStartDate, piStartDate)) {
+          // Check if dependency start date is in a later iteration
+          const depIteration = iterations.find(iter => {
+            const iterStart = parseISO(iter.startDate);
+            const iterEnd = parseISO(iter.endDate);
+            return depStartDate >= iterStart && depStartDate <= iterEnd;
+          });
+          
+          if (depIteration) {
+            reason = `Dependency start date (${finalPlannedStartDate}) requires starting in ITR${depIteration.iterationNumber}, but no capacity available`;
+          } else {
+            reason = `Dependency start date (${finalPlannedStartDate}) constraint - no capacity available after this date`;
+          }
+        }
+      }
+      
       console.log(`  ✗✗ Could not assign "${story.name}" (${storyHours}h, ~${daysNeeded} days) after trying all ${iterations.length} iterations`);
-      console.log(`     This story may be too large to fit in available capacity across all iterations.`);
-      console.log(`     Consider splitting this story into smaller tasks or checking employee availability.`);
+      console.log(`     Reason: ${reason}`);
+      if (finalPlannedStartDate) {
+        console.log(`     Dependency start date: ${finalPlannedStartDate}`);
+      }
+      unassignedStories.push({
+        storyId: story.id,
+        storyName: story.name,
+        reason: reason,
+      });
     }
   }
 
@@ -668,6 +1073,143 @@ router.post('/story/:storyId', async (req, res) => {
           return;
         }
 
+        // Get dependency start date (when dependencies finish, this story can start)
+        const getDependencyStartDate = async (storyId, db) => {
+          let latestEndDate = null;
+          
+          // Check story dependencies
+          const storyDeps = await new Promise((resolve, reject) => {
+            db.all(
+              `SELECT sd.dependsOnStoryId, s.endDate 
+               FROM storyDependencies sd 
+               JOIN stories s ON sd.dependsOnStoryId = s.id 
+               WHERE sd.storyId = ? AND s.endDate IS NOT NULL`,
+              [storyId],
+              (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+              }
+            );
+          });
+          
+          // Find the latest end date from story dependencies
+          for (const dep of storyDeps) {
+            if (dep.endDate) {
+              const depEndDate = parseISO(dep.endDate);
+              if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
+                latestEndDate = depEndDate;
+              }
+            }
+          }
+          
+          // Check epic dependencies
+          const epicDeps = await new Promise((resolve, reject) => {
+            db.all(
+              `SELECT sed.dependsOnEpicId 
+               FROM storyEpicDependencies sed 
+               WHERE sed.storyId = ?`,
+              [storyId],
+              (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+              }
+            );
+          });
+          
+          // For epic dependencies, find the latest end date of all stories in the epic
+          for (const epicDep of epicDeps) {
+            const epicStories = await new Promise((resolve, reject) => {
+              db.all(
+                "SELECT endDate FROM stories WHERE epicId = ? AND endDate IS NOT NULL",
+                [epicDep.dependsOnEpicId],
+                (err, rows) => {
+                  if (err) reject(err);
+                  else resolve(rows || []);
+                }
+              );
+            });
+            
+            for (const epicStory of epicStories) {
+              if (epicStory.endDate) {
+                const epicStoryEndDate = parseISO(epicStory.endDate);
+                if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
+                  latestEndDate = epicStoryEndDate;
+                }
+              }
+            }
+          }
+          
+          // If we have a dependency end date, return the next day (after dependency completes)
+          if (latestEndDate) {
+            const nextDay = new Date(latestEndDate);
+            nextDay.setDate(nextDay.getDate() + 1);
+            return format(nextDay, 'yyyy-MM-dd');
+          }
+          
+          return null;
+        };
+
+        const dependencyStartDate = await getDependencyStartDate(story.id, db);
+        
+        // If story has dependencies but they're not planned yet, we can't schedule this story
+        if (!dependencyStartDate) {
+          // Check if dependencies exist but don't have end dates
+          const storyDeps = await new Promise((resolve, reject) => {
+            db.all(
+              `SELECT sd.dependsOnStoryId, s.endDate 
+               FROM storyDependencies sd 
+               JOIN stories s ON sd.dependsOnStoryId = s.id 
+               WHERE sd.storyId = ?`,
+              [story.id],
+              (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+              }
+            );
+          });
+          
+          const epicDeps = await new Promise((resolve, reject) => {
+            db.all(
+              `SELECT sed.dependsOnEpicId 
+               FROM storyEpicDependencies sed 
+               WHERE sed.storyId = ?`,
+              [story.id],
+              (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+              }
+            );
+          });
+          
+          const hasDependencies = storyDeps.length > 0 || epicDeps.length > 0;
+          const hasUnplannedDeps = storyDeps.some(d => !d.endDate) || 
+            (await Promise.all(epicDeps.map(async (epicDep) => {
+              const epicStories = await new Promise((resolve, reject) => {
+                db.all(
+                  "SELECT endDate FROM stories WHERE epicId = ?",
+                  [epicDep.dependsOnEpicId],
+                  (err, rows) => {
+                    if (err) reject(err);
+                    else resolve(rows || []);
+                  }
+                );
+              });
+              return epicStories.length === 0 || epicStories.some(s => !s.endDate);
+            }))).some(result => result);
+          
+          if (hasDependencies && hasUnplannedDeps) {
+            res.status(400).json({ 
+              error: 'Cannot assign story: dependencies not yet planned',
+              assigned: false,
+              message: 'This story depends on other stories or epics that are not yet assigned. Please plan dependencies first.'
+            });
+            return;
+          }
+        }
+        
+        // Use dependency start date or existing plannedStartDate or epic start date
+        const finalPlannedStartDate = dependencyStartDate || story.plannedStartDate || story.epicStartDate || null;
+
         // Check if story has estimated hours
         const storyHours = story.estimatedHours || (story.storyPoints ? story.storyPoints * 8 : 0);
         if (!storyHours || storyHours <= 0) {
@@ -709,6 +1251,88 @@ router.post('/story/:storyId', async (req, res) => {
 
 async function assignSingleStory(story, employees, preferredIterationId, res, db) {
   try {
+    // Get dependency start date (when dependencies finish, this story can start)
+    const getDependencyStartDate = async (storyId, db) => {
+      let latestEndDate = null;
+      
+      // Check story dependencies
+      const storyDeps = await new Promise((resolve, reject) => {
+        db.all(
+          `SELECT sd.dependsOnStoryId, s.endDate 
+           FROM storyDependencies sd 
+           JOIN stories s ON sd.dependsOnStoryId = s.id 
+           WHERE sd.storyId = ? AND s.endDate IS NOT NULL`,
+          [storyId],
+          (err, rows) => {
+            if (err) reject(err);
+            else resolve(rows || []);
+          }
+        );
+      });
+      
+      // Find the latest end date from story dependencies
+      for (const dep of storyDeps) {
+        if (dep.endDate) {
+          const depEndDate = parseISO(dep.endDate);
+          if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
+            latestEndDate = depEndDate;
+          }
+        }
+      }
+      
+      // Check epic dependencies
+      const epicDeps = await new Promise((resolve, reject) => {
+        db.all(
+          `SELECT sed.dependsOnEpicId 
+           FROM storyEpicDependencies sed 
+           WHERE sed.storyId = ?`,
+          [storyId],
+          (err, rows) => {
+            if (err) reject(err);
+            else resolve(rows || []);
+          }
+        );
+      });
+      
+      // For epic dependencies, find the latest end date of all stories in the epic
+      for (const epicDep of epicDeps) {
+        const epicStories = await new Promise((resolve, reject) => {
+          db.all(
+            "SELECT endDate FROM stories WHERE epicId = ? AND endDate IS NOT NULL",
+            [epicDep.dependsOnEpicId],
+            (err, rows) => {
+              if (err) reject(err);
+              else resolve(rows || []);
+            }
+          );
+        });
+        
+        for (const epicStory of epicStories) {
+          if (epicStory.endDate) {
+            const epicStoryEndDate = parseISO(epicStory.endDate);
+            if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
+              latestEndDate = epicStoryEndDate;
+            }
+          }
+        }
+      }
+      
+      // If we have a dependency end date, return the next day (after dependency completes)
+      if (latestEndDate) {
+        const nextDay = new Date(latestEndDate);
+        nextDay.setDate(nextDay.getDate() + 1);
+        return format(nextDay, 'yyyy-MM-dd');
+      }
+      
+      return null;
+    };
+
+    const dependencyStartDate = await getDependencyStartDate(story.id, db);
+    const finalPlannedStartDate = dependencyStartDate || story.plannedStartDate || story.epicStartDate || null;
+    
+    // Update story with the final planned start date for use in tryAssignStory
+    story.plannedStartDate = finalPlannedStartDate;
+    
     // Determine which iterations to consider
     let iterationsToConsider = [];
     

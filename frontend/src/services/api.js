@@ -44,6 +44,9 @@ export const epicsAPI = {
   create: (data) => api.post('/epics', data),
   update: (id, data) => api.put(`/epics/${id}`, data),
   delete: (id) => api.delete(`/epics/${id}`),
+  addDependency: (id, dependsOnEpicId) => api.post(`/epics/${id}/dependencies`, { dependsOnEpicId }),
+  getDependencies: (id) => api.get(`/epics/${id}/dependencies`),
+  removeDependency: (id, dependencyId) => api.delete(`/epics/${id}/dependencies/${dependencyId}`),
 };
 
 // Stories
@@ -54,7 +57,9 @@ export const storiesAPI = {
   update: (id, data) => api.put(`/stories/${id}`, data),
   delete: (id) => api.delete(`/stories/${id}`),
   addDependency: (id, dependsOnStoryId) => api.post(`/stories/${id}/dependencies`, { dependsOnStoryId }),
+  addEpicDependency: (id, dependsOnEpicId) => api.post(`/stories/${id}/epic-dependencies`, { dependsOnEpicId }),
   getDependencies: (id) => api.get(`/stories/${id}/dependencies`),
+  removeDependency: (id, dependencyId, type = 'story') => api.delete(`/stories/${id}/dependencies/${dependencyId}`, { params: { type } }),
   toggleLock: (id, locked) => api.put(`/stories/${id}`, { assigneeLocked: locked }),
 };
 

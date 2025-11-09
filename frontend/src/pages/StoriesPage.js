@@ -31,6 +31,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import ClearAllIcon from '@mui/icons-material/ClearAll';
+import LinkIcon from '@mui/icons-material/Link';
+import CloseIcon from '@mui/icons-material/Close';
 import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI } from '../services/api';
 
 function StoriesPage() {
@@ -47,6 +49,11 @@ function StoriesPage() {
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
   const [autoPlanningStoryId, setAutoPlanningStoryId] = useState(null);
+  const [dependencies, setDependencies] = useState({ stories: [], epics: [] });
+  const [loadingDependencies, setLoadingDependencies] = useState(false);
+  const [addDependencyOpen, setAddDependencyOpen] = useState(false);
+  const [dependencyType, setDependencyType] = useState('story'); // 'story' or 'epic'
+  const [dependencyTarget, setDependencyTarget] = useState('');
   const [formData, setFormData] = useState({
     epicId: '',
     name: '',
@@ -92,7 +99,7 @@ function StoriesPage() {
     }
   };
 
-  const handleOpen = (story = null) => {
+  const handleOpen = async (story = null) => {
     if (story) {
       setEditing(story);
       setFormData({
@@ -108,6 +115,8 @@ function StoriesPage() {
         estimatedHours: story.estimatedHours || '',
         assigneeLocked: story.assigneeLocked || false,
       });
+      // Load dependencies
+      await loadDependencies(story.id);
     } else {
       setEditing(null);
       setFormData({
@@ -122,6 +131,7 @@ function StoriesPage() {
         taskType: 'development',
         estimatedHours: '',
       });
+      setDependencies({ stories: [], epics: [] });
     }
     setOpen(true);
   };
@@ -179,6 +189,48 @@ function StoriesPage() {
       fetchData();
     } catch (error) {
       setError('Failed to toggle lock');
+    }
+  };
+
+  const loadDependencies = async (storyId) => {
+    try {
+      setLoadingDependencies(true);
+      const response = await storiesAPI.getDependencies(storyId);
+      setDependencies(response.data || { stories: [], epics: [] });
+    } catch (error) {
+      console.error('Failed to load dependencies:', error);
+      setDependencies({ stories: [], epics: [] });
+    } finally {
+      setLoadingDependencies(false);
+    }
+  };
+
+  const handleAddDependency = async () => {
+    if (!editing || !dependencyTarget) return;
+    
+    try {
+      if (dependencyType === 'story') {
+        await storiesAPI.addDependency(editing.id, dependencyTarget);
+      } else {
+        await storiesAPI.addEpicDependency(editing.id, dependencyTarget);
+      }
+      await loadDependencies(editing.id);
+      setAddDependencyOpen(false);
+      setDependencyTarget('');
+      setDependencyType('story');
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to add dependency');
+    }
+  };
+
+  const handleRemoveDependency = async (dependencyId, type) => {
+    if (!editing) return;
+    
+    try {
+      await storiesAPI.removeDependency(editing.id, dependencyId, type);
+      await loadDependencies(editing.id);
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to remove dependency');
     }
   };
 
@@ -388,7 +440,7 @@ function StoriesPage() {
               const iteration = iterations.find(i => i.id === story.iterationId);
               return (
                 <TableRow key={story.id}>
-                  <TableCell>{story.name}</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>{story.name}</TableCell>
                   <TableCell>{epic?.name || '-'}</TableCell>
                   <TableCell>
                     {epic?.priority ? (
@@ -613,12 +665,151 @@ function StoriesPage() {
                 </Box>
               </Box>
             )}
+            
+            {editing && (
+              <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                  <Typography variant="h6">Dependencies</Typography>
+                  <Button
+                    size="small"
+                    startIcon={<AddIcon />}
+                    onClick={() => setAddDependencyOpen(true)}
+                  >
+                    Add Dependency
+                  </Button>
+                </Box>
+                
+                {loadingDependencies ? (
+                  <CircularProgress size={24} />
+                ) : (
+                  <Box>
+                    {dependencies.stories && dependencies.stories.length > 0 && (
+                      <Box mb={2}>
+                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                          Story Dependencies:
+                        </Typography>
+                        <Box display="flex" flexWrap="wrap" gap={1}>
+                          {dependencies.stories.map((dep) => (
+                            <Chip
+                              key={dep.id}
+                              label={dep.name}
+                              onDelete={() => handleRemoveDependency(dep.id, 'story')}
+                              deleteIcon={<CloseIcon />}
+                              color="primary"
+                              variant="outlined"
+                              size="small"
+                            />
+                          ))}
+                        </Box>
+                      </Box>
+                    )}
+                    
+                    {dependencies.epics && dependencies.epics.length > 0 && (
+                      <Box>
+                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                          Epic Dependencies:
+                        </Typography>
+                        <Box display="flex" flexWrap="wrap" gap={1}>
+                          {dependencies.epics.map((dep) => (
+                            <Chip
+                              key={dep.id}
+                              label={dep.name}
+                              onDelete={() => handleRemoveDependency(dep.id, 'epic')}
+                              deleteIcon={<CloseIcon />}
+                              color="secondary"
+                              variant="outlined"
+                              size="small"
+                            />
+                          ))}
+                        </Box>
+                      </Box>
+                    )}
+                    
+                    {(!dependencies.stories || dependencies.stories.length === 0) &&
+                     (!dependencies.epics || dependencies.epics.length === 0) && (
+                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                        No dependencies. This story will be planned only after its dependencies are completed.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )}
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={handleClose}>Cancel</Button>
           <Button onClick={handleSubmit} variant="contained">
             {editing ? 'Update' : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Add Dependency Dialog */}
+      <Dialog open={addDependencyOpen} onClose={() => setAddDependencyOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Add Dependency</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Dependency Type</InputLabel>
+              <Select
+                value={dependencyType}
+                onChange={(e) => {
+                  setDependencyType(e.target.value);
+                  setDependencyTarget('');
+                }}
+                label="Dependency Type"
+              >
+                <MenuItem value="story">Story</MenuItem>
+                <MenuItem value="epic">Epic</MenuItem>
+              </Select>
+            </FormControl>
+            
+            {dependencyType === 'story' ? (
+              <FormControl fullWidth margin="normal">
+                <InputLabel>Depends On Story</InputLabel>
+                <Select
+                  value={dependencyTarget}
+                  onChange={(e) => setDependencyTarget(e.target.value)}
+                  label="Depends On Story"
+                >
+                  {stories
+                    .filter(s => s.id !== editing?.id)
+                    .map(story => (
+                      <MenuItem key={story.id} value={story.id}>
+                        {story.name} {story.status === 'completed' && '(Completed)'}
+                      </MenuItem>
+                    ))}
+                </Select>
+              </FormControl>
+            ) : (
+              <FormControl fullWidth margin="normal">
+                <InputLabel>Depends On Epic</InputLabel>
+                <Select
+                  value={dependencyTarget}
+                  onChange={(e) => setDependencyTarget(e.target.value)}
+                  label="Depends On Epic"
+                >
+                  {epics
+                    .filter(e => e.id !== editing?.epicId)
+                    .map(epic => (
+                      <MenuItem key={epic.id} value={epic.id}>
+                        {epic.name}
+                      </MenuItem>
+                    ))}
+                </Select>
+              </FormControl>
+            )}
+            
+            <Alert severity="info" sx={{ mt: 2 }}>
+              This story will only be planned after {dependencyType === 'story' ? 'the selected story' : 'all stories in the selected epic'} are completed.
+            </Alert>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddDependencyOpen(false)}>Cancel</Button>
+          <Button onClick={handleAddDependency} variant="contained" disabled={!dependencyTarget}>
+            Add
           </Button>
         </DialogActions>
       </Dialog>

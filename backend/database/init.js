@@ -247,14 +247,37 @@ function initDatabase() {
       FOREIGN KEY (assigneeId) REFERENCES employees(id) ON DELETE SET NULL
     )`);
 
-    // Story dependencies table
+    // Story dependencies table (story depends on another story)
     database.run(`CREATE TABLE IF NOT EXISTS storyDependencies (
       id TEXT PRIMARY KEY,
       storyId TEXT NOT NULL,
       dependsOnStoryId TEXT NOT NULL,
       createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (storyId) REFERENCES stories(id) ON DELETE CASCADE,
-      FOREIGN KEY (dependsOnStoryId) REFERENCES stories(id) ON DELETE CASCADE
+      FOREIGN KEY (dependsOnStoryId) REFERENCES stories(id) ON DELETE CASCADE,
+      UNIQUE(storyId, dependsOnStoryId)
+    )`);
+
+    // Epic dependencies table (epic depends on another epic)
+    database.run(`CREATE TABLE IF NOT EXISTS epicDependencies (
+      id TEXT PRIMARY KEY,
+      epicId TEXT NOT NULL,
+      dependsOnEpicId TEXT NOT NULL,
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (epicId) REFERENCES epics(id) ON DELETE CASCADE,
+      FOREIGN KEY (dependsOnEpicId) REFERENCES epics(id) ON DELETE CASCADE,
+      UNIQUE(epicId, dependsOnEpicId)
+    )`);
+
+    // Story-to-epic dependencies (story depends on epic completion)
+    database.run(`CREATE TABLE IF NOT EXISTS storyEpicDependencies (
+      id TEXT PRIMARY KEY,
+      storyId TEXT NOT NULL,
+      dependsOnEpicId TEXT NOT NULL,
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (storyId) REFERENCES stories(id) ON DELETE CASCADE,
+      FOREIGN KEY (dependsOnEpicId) REFERENCES epics(id) ON DELETE CASCADE,
+      UNIQUE(storyId, dependsOnEpicId)
     )`);
 
     // Capacity snapshots for historical tracking

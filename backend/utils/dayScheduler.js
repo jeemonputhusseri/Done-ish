@@ -1,5 +1,5 @@
 const { getDb } = require('../database/init');
-const { parseISO, format, eachDayOfInterval, isBefore, isAfter, isEqual } = require('date-fns');
+const { parseISO, format, eachDayOfInterval, isBefore, isAfter, isEqual, startOfDay, addDays } = require('date-fns');
 const { getWeekendDays, getHolidays, getEmployeeLeaves } = require('./capacityCalculator');
 
 /**
@@ -415,6 +415,10 @@ async function findAvailableDays(
   const daysNeeded = Math.ceil(storyHours / employeeDailyCapacity);
   console.log(`    [dayScheduler] Need ${daysNeeded} days for ${storyHours}h @ ${employeeDailyCapacity}h/day`);
   
+  if (minStartDate) {
+    console.log(`    [dayScheduler] Dependency constraint: story must start on or after ${format(minStartDate, 'yyyy-MM-dd')}`);
+  }
+  
   // Find the next available start date (after existing tasks end)
   let startDay = null;
   let startDate = null;
@@ -443,16 +447,44 @@ async function findAvailableDays(
       startDay = nextDay.dayNumber;
       startDate = nextDay.date;
       
-      // If there's a planned start date, ensure we don't start before it
+      // If there's a planned start date (from dependencies), ensure we don't start before it
       if (minStartDate && isBefore(startDate, minStartDate)) {
-        startDate = minStartDate;
+        console.log(`    [dayScheduler] Start date ${format(startDate, 'yyyy-MM-dd')} is before dependency constraint ${format(minStartDate, 'yyyy-MM-dd')}, adjusting...`);
+        // Normalize dates to start of day for comparison
+        const minStartDateNormalized = startOfDay(minStartDate);
+        
         // Find the corresponding day in the iteration
-        const dayAfterMin = workingDays.find(d => d.date >= minStartDate && d.isWorkingForEmployee);
+        const dayAfterMin = workingDays.find(d => {
+          const dayDateNormalized = startOfDay(d.date);
+          return dayDateNormalized >= minStartDateNormalized && d.isWorkingForEmployee;
+        });
+        
         if (dayAfterMin) {
+          console.log(`    [dayScheduler] Found day after dependency constraint: D${dayAfterMin.dayNumber} (${format(dayAfterMin.date, 'yyyy-MM-dd')})`);
           startDay = dayAfterMin.dayNumber;
           startDate = dayAfterMin.date;
         } else {
+          console.log(`    [dayScheduler] No working days after dependency constraint ${format(minStartDate, 'yyyy-MM-dd')} in this iteration, trying next iteration...`);
+          // Planned start date is after this iteration, try next iteration
+          if (allIterations.length > 0) {
+            const currentIterationIndex = allIterations.findIndex(iter => iter.id === iterationId);
+            if (currentIterationIndex >= 0 && currentIterationIndex < allIterations.length - 1) {
+              const nextIteration = allIterations[currentIterationIndex + 1];
+              return await findAvailableDays(
+                employeeId,
+                nextIteration.id,
+                storyHours,
+                employeeDailyCapacity,
+                existingSchedule,
+                allIterations,
+                empStartDate,
+                empEndDate,
+                plannedStartDate  // Pass planned start date to next iteration
+              );
+            }
+          }
           // No working days after planned start date in this iteration
+          console.log(`    [dayScheduler] No next iteration available, cannot schedule after dependency constraint`);
           startDate = null;
           startDay = null;
         }
@@ -512,13 +544,57 @@ async function findAvailableDays(
   
   // Further filter to only days on or after planned start date (if set)
   const filteredAvailableDays = minStartDate 
-    ? employeeAvailableDays.filter(day => day.date >= minStartDate)
+    ? employeeAvailableDays.filter(day => {
+        const dayDateNormalized = startOfDay(day.date);
+        const minDateNormalized = startOfDay(minStartDate);
+        return dayDateNormalized >= minDateNormalized;
+      })
     : employeeAvailableDays;
   
   // Find contiguous block of available working days starting from startDate
-  let startIndex = filteredAvailableDays.findIndex(day => day.date >= startDate);
+  // IMPORTANT: filteredAvailableDays is already filtered to only include days >= minStartDate
+  // So if startDate < minStartDate, we should use the first day in filteredAvailableDays
+  let effectiveStartDate = startDate;
+  if (minStartDate && isBefore(startDate, minStartDate)) {
+    // Use minStartDate if it's later than startDate
+    effectiveStartDate = minStartDate;
+    console.log(`    [dayScheduler] Using dependency constraint date ${format(effectiveStartDate, 'yyyy-MM-dd')} instead of ${format(startDate, 'yyyy-MM-dd')}`);
+  }
+  
+  let startIndex = filteredAvailableDays.findIndex(day => {
+    const dayDateNormalized = startOfDay(day.date);
+    const effectiveDateNormalized = startOfDay(effectiveStartDate);
+    return dayDateNormalized >= effectiveDateNormalized;
+  });
+  
   if (startIndex === -1) {
-    startIndex = 0;
+    // If no days found after effectiveStartDate, use first available day
+    // This should only happen if filteredAvailableDays is empty (which means no days after minStartDate)
+    if (filteredAvailableDays.length > 0) {
+      console.log(`    [dayScheduler] No days found after ${format(effectiveStartDate, 'yyyy-MM-dd')}, using first available day`);
+      startIndex = 0;
+    } else {
+      console.log(`    [dayScheduler] No available days after dependency constraint ${format(effectiveStartDate, 'yyyy-MM-dd')}, trying next iteration...`);
+      // Try next iteration
+      if (allIterations.length > 0) {
+        const currentIterationIndex = allIterations.findIndex(iter => iter.id === iterationId);
+        if (currentIterationIndex >= 0 && currentIterationIndex < allIterations.length - 1) {
+          const nextIteration = allIterations[currentIterationIndex + 1];
+          return await findAvailableDays(
+            employeeId,
+            nextIteration.id,
+            storyHours,
+            employeeDailyCapacity,
+            existingSchedule,
+            allIterations,
+            empStartDate,
+            empEndDate,
+            plannedStartDate  // Pass planned start date to next iteration
+          );
+        }
+      }
+      return null; // No available days
+    }
   }
 
   // Try to find a contiguous block of available days FOR THIS EMPLOYEE
@@ -631,7 +707,8 @@ async function findAvailableDays(
         existingSchedule,
         allIterations,
         empStartDate,
-        empEndDate
+        empEndDate,
+        plannedStartDate  // Pass planned start date to next iteration
       );
     }
   }

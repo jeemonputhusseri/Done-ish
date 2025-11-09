@@ -153,7 +153,7 @@ function EmployeesPage() {
           <TableBody>
             {employees.map((employee) => (
               <TableRow key={employee.id}>
-                <TableCell>{employee.name}</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>{employee.name}</TableCell>
                 <TableCell>{employee.email}</TableCell>
                 <TableCell>{employee.role}</TableCell>
                 <TableCell>{format(new Date(employee.startDate), 'MMM dd, yyyy')}</TableCell>

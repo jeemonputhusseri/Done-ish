@@ -100,5 +100,99 @@ router.delete('/:id', (req, res) => {
   });
 });
 
+// Add epic dependency (epic depends on another epic)
+router.post('/:id/dependencies', (req, res) => {
+  const db = getDb();
+  const { dependsOnEpicId } = req.body;
+  
+  if (!dependsOnEpicId) {
+    res.status(400).json({ error: 'Missing dependsOnEpicId' });
+    return;
+  }
+  
+  // Prevent circular dependencies
+  if (req.params.id === dependsOnEpicId) {
+    res.status(400).json({ error: 'Cannot depend on itself' });
+    return;
+  }
+  
+  // Check for circular dependency chain
+  db.all(
+    `WITH RECURSIVE dep_chain AS (
+      SELECT dependsOnEpicId FROM epicDependencies WHERE epicId = ?
+      UNION ALL
+      SELECT ed.dependsOnEpicId FROM epicDependencies ed
+      INNER JOIN dep_chain dc ON ed.epicId = dc.dependsOnEpicId
+    )
+    SELECT 1 FROM dep_chain WHERE dependsOnEpicId = ?`,
+    [dependsOnEpicId, req.params.id],
+    (err, rows) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      
+      if (rows && rows.length > 0) {
+        res.status(400).json({ error: 'Circular dependency detected' });
+        return;
+      }
+      
+      const id = uuidv4();
+      
+      db.run(
+        "INSERT INTO epicDependencies (id, epicId, dependsOnEpicId) VALUES (?, ?, ?)",
+        [id, req.params.id, dependsOnEpicId],
+        function(err2) {
+          if (err2) {
+            if (err2.message.includes('UNIQUE')) {
+              res.status(400).json({ error: 'Dependency already exists' });
+            } else {
+              res.status(500).json({ error: err2.message });
+            }
+            return;
+          }
+          res.status(201).json({ message: 'Epic dependency added' });
+        }
+      );
+    }
+  );
+});
+
+// Get epic dependencies (epics this epic depends on)
+router.get('/:id/dependencies', (req, res) => {
+  const db = getDb();
+  db.all(
+    `SELECT e.* FROM epics e 
+     INNER JOIN epicDependencies ed ON e.id = ed.dependsOnEpicId 
+     WHERE ed.epicId = ?`,
+    [req.params.id],
+    (err, rows) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      res.json(rows || []);
+    }
+  );
+});
+
+// Remove epic dependency
+router.delete('/:id/dependencies/:dependencyId', (req, res) => {
+  const db = getDb();
+  const { dependencyId } = req.params;
+  
+  db.run(
+    "DELETE FROM epicDependencies WHERE epicId = ? AND dependsOnEpicId = ?",
+    [req.params.id, dependencyId],
+    function(err) {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      res.json({ message: 'Dependency removed' });
+    }
+  );
+});
+
 module.exports = router;
 

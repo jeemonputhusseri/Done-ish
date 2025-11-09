@@ -37,20 +37,27 @@ function StoryCard({ story, onUpdate }) {
     <Card
       ref={drag}
       sx={{
-        mb: 1,
+        mb: 1.5,
         cursor: story.status !== 'completed' ? 'grab' : 'default',
         opacity: isDragging ? 0.5 : 1,
         userSelect: 'none',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: 2,
+        transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
         '&:hover': {
-          boxShadow: 3,
+          boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
+          transform: story.status !== 'completed' ? 'translateY(-2px)' : 'none',
+          borderColor: story.status !== 'completed' ? 'primary.light' : 'divider',
         },
         '&:active': {
           cursor: story.status !== 'completed' ? 'grabbing' : 'default',
+          transform: story.status !== 'completed' ? 'scale(0.98)' : 'none',
         },
       }}
     >
-      <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-        <Typography variant="subtitle2" fontWeight="bold" gutterBottom>
+      <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+        <Typography variant="subtitle2" fontWeight={600} color="text.primary" gutterBottom sx={{ mb: 1.5 }}>
           {story.name}
         </Typography>
         {story.description && (

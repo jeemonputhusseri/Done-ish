@@ -117,7 +117,8 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    // If status is changing to backlog or completed, clear all assignment fields
+    // If status is changing to backlog, clear all assignment fields
+    // For completed stories, keep iterationId and assigneeId for tracking progress
     let finalAssigneeId = assigneeId;
     let finalIterationId = iterationId;
     let finalStartDate = startDate;
@@ -127,11 +128,34 @@ router.put('/:id', async (req, res) => {
     let finalSpansIterations = spansIterations !== undefined ? (spansIterations ? 1 : 0) : null;
     let finalEndIterationNumber = endIterationNumber !== undefined ? endIterationNumber : null;
     
-    if (status === 'backlog' || status === 'completed') {
+    if (status === 'backlog') {
+      // Backlog stories should not have assignments
       finalAssigneeId = null;
       finalIterationId = null;
       finalStartDate = null;
       finalEndDate = null;
+      finalStartDay = null;
+      finalEndDay = null;
+      finalSpansIterations = 0;
+      finalEndIterationNumber = null;
+    } else if (status === 'completed') {
+      // For completed stories, keep iterationId and assigneeId for tracking
+      // But clear day-level scheduling details as they're no longer needed
+      // Use existing values if not explicitly provided in the update
+      if (finalIterationId === undefined || finalIterationId === null) {
+        finalIterationId = oldStory.iterationId; // Keep existing iteration
+      }
+      if (finalAssigneeId === undefined || finalAssigneeId === null) {
+        finalAssigneeId = oldStory.assigneeId; // Keep existing assignee
+      }
+      // Clear day-level details but keep dates if they exist
+      if (finalStartDate === undefined || finalStartDate === null) {
+        finalStartDate = oldStory.startDate; // Keep existing start date
+      }
+      if (finalEndDate === undefined || finalEndDate === null) {
+        finalEndDate = oldStory.endDate; // Keep existing end date
+      }
+      // Clear day numbers as they're scheduling details
       finalStartDay = null;
       finalEndDay = null;
       finalSpansIterations = 0;
@@ -314,7 +338,7 @@ router.delete('/:id', (req, res) => {
   });
 });
 
-// Add dependency
+// Add dependency (story depends on another story)
 router.post('/:id/dependencies', (req, res) => {
   const db = getDb();
   const { dependsOnStoryId } = req.body;
@@ -324,35 +348,156 @@ router.post('/:id/dependencies', (req, res) => {
     return;
   }
   
-  const id = uuidv4();
+  // Prevent circular dependencies
+  if (req.params.id === dependsOnStoryId) {
+    res.status(400).json({ error: 'Cannot depend on itself' });
+    return;
+  }
   
-  db.run(
-    "INSERT INTO storyDependencies (id, storyId, dependsOnStoryId) VALUES (?, ?, ?)",
-    [id, req.params.id, dependsOnStoryId],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      res.status(201).json({ message: 'Dependency added' });
-    }
-  );
-});
-
-// Get dependencies
-router.get('/:id/dependencies', (req, res) => {
-  const db = getDb();
+  // Check for circular dependency chain
   db.all(
-    `SELECT s.* FROM stories s 
-     INNER JOIN storyDependencies sd ON s.id = sd.dependsOnStoryId 
-     WHERE sd.storyId = ?`,
-    [req.params.id],
+    `WITH RECURSIVE dep_chain AS (
+      SELECT dependsOnStoryId FROM storyDependencies WHERE storyId = ?
+      UNION ALL
+      SELECT sd.dependsOnStoryId FROM storyDependencies sd
+      INNER JOIN dep_chain dc ON sd.storyId = dc.dependsOnStoryId
+    )
+    SELECT 1 FROM dep_chain WHERE dependsOnStoryId = ?`,
+    [dependsOnStoryId, req.params.id],
     (err, rows) => {
       if (err) {
         res.status(500).json({ error: err.message });
         return;
       }
-      res.json(rows);
+      
+      if (rows && rows.length > 0) {
+        res.status(400).json({ error: 'Circular dependency detected' });
+        return;
+      }
+      
+      const id = uuidv4();
+      
+      db.run(
+        "INSERT INTO storyDependencies (id, storyId, dependsOnStoryId) VALUES (?, ?, ?)",
+        [id, req.params.id, dependsOnStoryId],
+        function(err2) {
+          if (err2) {
+            if (err2.message.includes('UNIQUE')) {
+              res.status(400).json({ error: 'Dependency already exists' });
+            } else {
+              res.status(500).json({ error: err2.message });
+            }
+            return;
+          }
+          res.status(201).json({ message: 'Dependency added' });
+        }
+      );
+    }
+  );
+});
+
+// Get dependencies (stories this story depends on)
+router.get('/:id/dependencies', (req, res) => {
+  const db = getDb();
+  
+  // Get story dependencies
+  db.all(
+    `SELECT s.*, 'story' as dependencyType FROM stories s 
+     INNER JOIN storyDependencies sd ON s.id = sd.dependsOnStoryId 
+     WHERE sd.storyId = ?`,
+    [req.params.id],
+    async (err, storyDeps) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      
+      // Get epic dependencies
+      db.all(
+        `SELECT e.*, 'epic' as dependencyType FROM epics e 
+         INNER JOIN storyEpicDependencies sed ON e.id = sed.dependsOnEpicId 
+         WHERE sed.storyId = ?`,
+        [req.params.id],
+        (err2, epicDeps) => {
+          if (err2) {
+            res.status(500).json({ error: err2.message });
+            return;
+          }
+          
+          res.json({
+            stories: storyDeps || [],
+            epics: epicDeps || [],
+          });
+        }
+      );
+    }
+  );
+});
+
+// Remove dependency
+router.delete('/:id/dependencies/:dependencyId', (req, res) => {
+  const db = getDb();
+  const { dependencyId } = req.params;
+  const { type } = req.query; // 'story' or 'epic'
+  
+  if (type === 'epic') {
+    db.run(
+      "DELETE FROM storyEpicDependencies WHERE storyId = ? AND dependsOnEpicId = ?",
+      [req.params.id, dependencyId],
+      function(err) {
+        if (err) {
+          res.status(500).json({ error: err.message });
+          return;
+        }
+        res.json({ message: 'Dependency removed' });
+      }
+    );
+  } else {
+    db.run(
+      "DELETE FROM storyDependencies WHERE storyId = ? AND dependsOnStoryId = ?",
+      [req.params.id, dependencyId],
+      function(err) {
+        if (err) {
+          res.status(500).json({ error: err.message });
+          return;
+        }
+        res.json({ message: 'Dependency removed' });
+      }
+    );
+  }
+});
+
+// Add epic dependency to story
+router.post('/:id/epic-dependencies', (req, res) => {
+  const db = getDb();
+  const { dependsOnEpicId } = req.body;
+  
+  if (!dependsOnEpicId) {
+    res.status(400).json({ error: 'Missing dependsOnEpicId' });
+    return;
+  }
+  
+  // Prevent circular dependencies
+  if (req.params.id === dependsOnEpicId) {
+    res.status(400).json({ error: 'Cannot depend on itself' });
+    return;
+  }
+  
+  const id = uuidv4();
+  
+  db.run(
+    "INSERT INTO storyEpicDependencies (id, storyId, dependsOnEpicId) VALUES (?, ?, ?)",
+    [id, req.params.id, dependsOnEpicId],
+    function(err) {
+      if (err) {
+        if (err.message.includes('UNIQUE')) {
+          res.status(400).json({ error: 'Dependency already exists' });
+        } else {
+          res.status(500).json({ error: err.message });
+        }
+        return;
+      }
+      res.status(201).json({ message: 'Epic dependency added' });
     }
   );
 });

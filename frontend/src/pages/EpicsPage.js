@@ -17,6 +17,9 @@ import {
   DialogActions,
   TextField,
   MenuItem,
+  FormControl,
+  InputLabel,
+  Select,
   CircularProgress,
   Alert,
   Chip,
@@ -29,6 +32,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import CloseIcon from '@mui/icons-material/Close';
 import { epicsAPI, storiesAPI } from '../services/api';
 import { format } from 'date-fns';
 
@@ -64,6 +68,10 @@ function EpicsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState(null);
+  const [dependencies, setDependencies] = useState([]);
+  const [loadingDependencies, setLoadingDependencies] = useState(false);
+  const [addDependencyOpen, setAddDependencyOpen] = useState(false);
+  const [dependencyTarget, setDependencyTarget] = useState('');
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -160,7 +168,7 @@ function EpicsPage() {
     return storyStatusColors[status] || 'default';
   };
 
-  const handleOpen = (epic = null) => {
+  const handleOpen = async (epic = null) => {
     if (epic) {
       setEditing(epic);
       setFormData({
@@ -171,6 +179,8 @@ function EpicsPage() {
         endDate: epic.endDate || '',
         status: epic.status,
       });
+      // Load dependencies
+      await loadDependencies(epic.id);
     } else {
       setEditing(null);
       setFormData({
@@ -181,8 +191,46 @@ function EpicsPage() {
         endDate: '',
         status: 'planned',
       });
+      setDependencies([]);
     }
     setOpen(true);
+  };
+
+  const loadDependencies = async (epicId) => {
+    try {
+      setLoadingDependencies(true);
+      const response = await epicsAPI.getDependencies(epicId);
+      setDependencies(response.data || []);
+    } catch (error) {
+      console.error('Failed to load dependencies:', error);
+      setDependencies([]);
+    } finally {
+      setLoadingDependencies(false);
+    }
+  };
+
+  const handleAddDependency = async () => {
+    if (!editing || !dependencyTarget) return;
+    
+    try {
+      await epicsAPI.addDependency(editing.id, dependencyTarget);
+      await loadDependencies(editing.id);
+      setAddDependencyOpen(false);
+      setDependencyTarget('');
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to add dependency');
+    }
+  };
+
+  const handleRemoveDependency = async (dependencyId) => {
+    if (!editing) return;
+    
+    try {
+      await epicsAPI.removeDependency(editing.id, dependencyId);
+      await loadDependencies(editing.id);
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to remove dependency');
+    }
   };
 
   const handleClose = () => {
@@ -262,7 +310,9 @@ function EpicsPage() {
                     <IconButton size="small" onClick={() => toggleEpic(epic.id)}>
                       {expandedEpics.has(epic.id) ? <ExpandLessIcon /> : <ExpandMoreIcon />}
                     </IconButton>
-                    {epic.name}
+                    <Typography component="span" sx={{ fontWeight: 600 }}>
+                      {epic.name}
+                    </Typography>
                   </Box>
                 </TableCell>
                 <TableCell>{epic.description || '-'}</TableCell>
@@ -333,7 +383,7 @@ function EpicsPage() {
                               <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                                 <Box display="flex" justifyContent="space-between" alignItems="flex-start">
                                   <Box>
-                                    <Typography variant="subtitle2" fontWeight="bold">
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                                       {story.name}
                                     </Typography>
                                     {story.description && (
@@ -439,12 +489,88 @@ function EpicsPage() {
               margin="normal"
               InputLabelProps={{ shrink: true }}
             />
+            
+            {editing && (
+              <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                  <Typography variant="h6">Dependencies</Typography>
+                  <Button
+                    size="small"
+                    startIcon={<AddIcon />}
+                    onClick={() => setAddDependencyOpen(true)}
+                  >
+                    Add Dependency
+                  </Button>
+                </Box>
+                
+                {loadingDependencies ? (
+                  <CircularProgress size={24} />
+                ) : (
+                  <Box>
+                    {dependencies && dependencies.length > 0 ? (
+                      <Box display="flex" flexWrap="wrap" gap={1}>
+                        {dependencies.map((dep) => (
+                          <Chip
+                            key={dep.id}
+                            label={dep.name}
+                            onDelete={() => handleRemoveDependency(dep.id)}
+                            deleteIcon={<CloseIcon />}
+                            color="primary"
+                            variant="outlined"
+                            size="small"
+                          />
+                        ))}
+                      </Box>
+                    ) : (
+                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                        No dependencies. This epic will be planned only after its dependencies are completed.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
+              </Box>
+            )}
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={handleClose}>Cancel</Button>
           <Button onClick={handleSubmit} variant="contained">
             {editing ? 'Update' : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Add Dependency Dialog */}
+      <Dialog open={addDependencyOpen} onClose={() => setAddDependencyOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Add Epic Dependency</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Depends On Epic</InputLabel>
+              <Select
+                value={dependencyTarget}
+                onChange={(e) => setDependencyTarget(e.target.value)}
+                label="Depends On Epic"
+              >
+                {epics
+                  .filter(e => e.id !== editing?.id)
+                  .map(epic => (
+                    <MenuItem key={epic.id} value={epic.id}>
+                      {epic.name}
+                    </MenuItem>
+                  ))}
+              </Select>
+            </FormControl>
+            
+            <Alert severity="info" sx={{ mt: 2 }}>
+              This epic will only be planned after all stories in the selected epic are completed.
+            </Alert>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAddDependencyOpen(false)}>Cancel</Button>
+          <Button onClick={handleAddDependency} variant="contained" disabled={!dependencyTarget}>
+            Add
           </Button>
         </DialogActions>
       </Dialog>
