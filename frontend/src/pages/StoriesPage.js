@@ -34,6 +34,9 @@ import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import ClearAllIcon from '@mui/icons-material/ClearAll';
 import LinkIcon from '@mui/icons-material/Link';
 import CloseIcon from '@mui/icons-material/Close';
+import DownloadIcon from '@mui/icons-material/Download';
+import * as XLSX from 'xlsx';
+import { getISOWeek, parseISO, eachDayOfInterval } from 'date-fns';
 import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI } from '../services/api';
 
 function StoriesPage() {
@@ -337,6 +340,148 @@ function StoriesPage() {
     }
   };
 
+  // Helper function to calculate year week number
+  const getYearWeekNumber = (startDate, endDate) => {
+    if (!startDate) return '-';
+    try {
+      const start = parseISO(startDate);
+      const startWeek = getISOWeek(start);
+      
+      if (!endDate || startDate === endDate) {
+        return `Week.${startWeek}`;
+      }
+      
+      const end = parseISO(endDate);
+      const endWeek = getISOWeek(end);
+      
+      if (startWeek === endWeek) {
+        return `Week.${startWeek}`;
+      }
+      
+      return `Week.${startWeek} - Week.${endWeek}`;
+    } catch (error) {
+      return '-';
+    }
+  };
+
+  // Helper function to calculate iteration week number (returns just the week number or range)
+  const getIterationWeekNumber = (story, iteration) => {
+    if (!story.startDate || !iteration) return null;
+    try {
+      const storyStartDate = parseISO(story.startDate);
+      const iterationStartDate = parseISO(iteration.startDate);
+      
+      // Calculate working days from iteration start (inclusive) to story start (inclusive)
+      let startWorkingDays = 0;
+      const startDays = eachDayOfInterval({ start: iterationStartDate, end: storyStartDate });
+      
+      for (const day of startDays) {
+        const dayOfWeek = day.getDay();
+        // Skip weekends (0 = Sunday, 6 = Saturday)
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          startWorkingDays++;
+        }
+      }
+      
+      // Calculate start week number (1-indexed, 5 working days per week)
+      const startWeekNumber = Math.ceil(startWorkingDays / 5);
+      
+      // If no end date or same as start date, return single week
+      if (!story.endDate || story.startDate === story.endDate) {
+        return startWeekNumber;
+      }
+      
+      // Calculate end week number
+      const storyEndDate = parseISO(story.endDate);
+      let endWorkingDays = 0;
+      const endDays = eachDayOfInterval({ start: iterationStartDate, end: storyEndDate });
+      
+      for (const day of endDays) {
+        const dayOfWeek = day.getDay();
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          endWorkingDays++;
+        }
+      }
+      
+      const endWeekNumber = Math.ceil(endWorkingDays / 5);
+      
+      if (startWeekNumber === endWeekNumber) {
+        return startWeekNumber;
+      }
+      
+      return { start: startWeekNumber, end: endWeekNumber };
+    } catch (error) {
+      return null;
+    }
+  };
+
+  // Helper function to format iteration with week number
+  const formatIterationWithWeek = (story, iteration) => {
+    if (!iteration) return '-';
+    
+    if (story.spansIterations && story.endIterationNumber && iteration) {
+      // Story spans multiple iterations - need to calculate weeks for both iterations
+      const startWeekInfo = getIterationWeekNumber(story, iteration);
+      
+      // Find the ending iteration
+      const endIteration = iterations.find(i => i.iterationNumber === story.endIterationNumber);
+      
+      if (endIteration && story.endDate) {
+        // Calculate week number in the ending iteration
+        const endWeekInfo = getIterationWeekNumber(
+          { startDate: story.endDate, endDate: story.endDate },
+          endIteration
+        );
+        
+        // Format start iteration with week
+        let startText = `ITR${iteration.iterationNumber}`;
+        if (startWeekInfo) {
+          if (typeof startWeekInfo === 'number') {
+            startText = `ITR${iteration.iterationNumber}.${startWeekInfo}`;
+          } else {
+            startText = `ITR${iteration.iterationNumber}.${startWeekInfo.start}`;
+          }
+        }
+        
+        // Format end iteration with week
+        let endText = `ITR${story.endIterationNumber}`;
+        if (endWeekInfo) {
+          if (typeof endWeekInfo === 'number') {
+            endText = `ITR${story.endIterationNumber}.${endWeekInfo}`;
+          } else {
+            endText = `ITR${story.endIterationNumber}.${endWeekInfo.start}`;
+          }
+        }
+        
+        return `${startText} → ${endText}`;
+      }
+      
+      // Fallback if end iteration not found
+      if (startWeekInfo) {
+        if (typeof startWeekInfo === 'number') {
+          return `ITR${iteration.iterationNumber}.${startWeekInfo} → ITR${story.endIterationNumber}`;
+        } else {
+          return `ITR${iteration.iterationNumber}.${startWeekInfo.start} → ITR${story.endIterationNumber}`;
+        }
+      }
+      return `ITR${iteration.iterationNumber} → ITR${story.endIterationNumber}`;
+    } else if (story.spansIterations && story.endIterationNumber) {
+      // Fallback: if iteration is null but spanning fields are set
+      return `ITR? → ITR${story.endIterationNumber}`;
+    } else {
+      // Single iteration
+      const weekInfo = getIterationWeekNumber(story, iteration);
+      if (weekInfo) {
+        if (typeof weekInfo === 'number') {
+          return `ITR${iteration.iterationNumber}.${weekInfo}`;
+        } else {
+          return `ITR${iteration.iterationNumber}.${weekInfo.start}-${weekInfo.end}`;
+        }
+      }
+      return `ITR${iteration.iterationNumber}`;
+    }
+  };
+
   const handleSort = (column) => {
     if (sortBy === column) {
       // Toggle sort order if clicking the same column
@@ -411,6 +556,85 @@ function StoriesPage() {
     });
   };
 
+  const handleExportToExcel = () => {
+    // Get sorted stories for export
+    const storiesToExport = getSortedStories();
+    
+    // Prepare data for export
+    const exportData = storiesToExport.map((story) => {
+      const epic = epics.find(e => e.id === story.epicId);
+      const assignee = employees.find(e => e.id === story.assigneeId);
+      const iteration = iterations.find(i => i.id === story.iterationId);
+      
+      // Format dates
+      const startDate = story.startDate ? new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      const endDate = story.endDate ? new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+      
+      // Format iteration with week number
+      const iterationText = formatIterationWithWeek(story, iteration);
+      
+      // Format days
+      let daysText = '-';
+      if (story.startDay && story.endDay && story.startDate && story.endDate) {
+        if (story.spansIterations && story.endIterationNumber && iteration) {
+          daysText = `ITR${iteration.iterationNumber} D${story.startDay} (${startDate}) to ITR${story.endIterationNumber} D${story.endDay} (${endDate})`;
+        } else if (story.spansIterations && story.endIterationNumber) {
+          daysText = `ITR? D${story.startDay} (${startDate}) to ITR${story.endIterationNumber} D${story.endDay} (${endDate})`;
+        } else {
+          daysText = `D${story.startDay} (${startDate}) to D${story.endDay} (${endDate})`;
+        }
+      }
+      
+      return {
+        'Name': story.name || '',
+        'Description': story.description || '',
+        'Epic': epic?.name || '-',
+        'Epic Priority': epic?.priority ? `P${epic.priority}` : '-',
+        'Story Points': story.storyPoints || '-',
+        'Estimated Hours': story.estimatedHours || '-',
+        'Priority': `P${story.priority}`,
+        'Status': story.status || '',
+        'Task Type': story.taskType || '',
+        'Assignee': assignee?.name || '-',
+        'Iteration': iterationText,
+        'Year Week': getYearWeekNumber(story.startDate, story.endDate),
+        'Days': daysText,
+        'Assignee Locked': story.assigneeLocked ? 'Yes' : 'No',
+      };
+    });
+
+    // Create workbook and worksheet
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stories');
+
+    // Set column widths
+    const colWidths = [
+      { wch: 30 }, // Name
+      { wch: 50 }, // Description
+      { wch: 20 }, // Epic
+      { wch: 12 }, // Epic Priority
+      { wch: 12 }, // Story Points
+      { wch: 15 }, // Estimated Hours
+      { wch: 10 }, // Priority
+      { wch: 12 }, // Status
+      { wch: 15 }, // Task Type
+      { wch: 20 }, // Assignee
+      { wch: 25 }, // Iteration
+      { wch: 18 }, // Year Week
+      { wch: 50 }, // Days
+      { wch: 15 }, // Assignee Locked
+    ];
+    ws['!cols'] = colWidths;
+
+    // Generate filename with current date
+    const date = new Date().toISOString().split('T')[0];
+    const filename = `stories_export_${date}.xlsx`;
+
+    // Save file
+    XLSX.writeFile(wb, filename);
+  };
+
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
@@ -475,6 +699,14 @@ function StoriesPage() {
             onClick={handleClearAssignments}
           >
             Clear Assignments {selectedPI ? '(PI)' : '(All)'}
+          </Button>
+          <Button 
+            variant="outlined" 
+            startIcon={<DownloadIcon />} 
+            onClick={handleExportToExcel}
+            sx={{ mr: 1 }}
+          >
+            Export Excel
           </Button>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
             Add Story
@@ -547,6 +779,7 @@ function StoriesPage() {
                 </TableSortLabel>
               </TableCell>
               <TableCell>Iteration</TableCell>
+              <TableCell>Year Week</TableCell>
               <TableCell>Days</TableCell>
               <TableCell>Locked</TableCell>
               <TableCell align="right">Actions</TableCell>
@@ -584,16 +817,8 @@ function StoriesPage() {
                     />
                   </TableCell>
                   <TableCell>{assignee?.name || '-'}</TableCell>
-                  <TableCell>
-                    {story.spansIterations && story.endIterationNumber && iteration ? (
-                      `ITR${iteration.iterationNumber} → ITR${story.endIterationNumber}`
-                    ) : story.spansIterations && story.endIterationNumber ? (
-                      // Fallback: if iteration is null but spanning fields are set (shouldn't happen after fix)
-                      `ITR? → ITR${story.endIterationNumber}`
-                    ) : iteration ? (
-                      `ITR${iteration.iterationNumber}`
-                    ) : '-'}
-                  </TableCell>
+                  <TableCell>{formatIterationWithWeek(story, iteration)}</TableCell>
+                  <TableCell>{getYearWeekNumber(story.startDate, story.endDate)}</TableCell>
                   <TableCell>
                     {story.startDay && story.endDay && story.startDate && story.endDate ? (
                       story.spansIterations && story.endIterationNumber && iteration ? (
