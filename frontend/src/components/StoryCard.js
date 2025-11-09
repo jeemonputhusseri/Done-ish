@@ -37,26 +37,44 @@ function StoryCard({ story, onUpdate }) {
     <Card
       ref={drag}
       sx={{
-        mb: 1.5,
+        mb: 2,
         cursor: story.status !== 'completed' ? 'grab' : 'default',
-        opacity: isDragging ? 0.5 : 1,
+        opacity: isDragging ? 0.4 : 1,
         userSelect: 'none',
         border: '1px solid',
-        borderColor: 'divider',
-        borderRadius: 2,
-        transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+        borderColor: 'rgba(15, 23, 42, 0.08)',
+        borderRadius: 3,
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        position: 'relative',
+        overflow: 'hidden',
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '4px',
+          height: '100%',
+          background: story.status === 'completed' 
+            ? 'linear-gradient(180deg, #10b981 0%, #059669 100%)'
+            : 'linear-gradient(180deg, #6366f1 0%, #8b5cf6 100%)',
+          opacity: 0.6,
+          transition: 'opacity 0.3s ease',
+        },
         '&:hover': {
-          boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
-          transform: story.status !== 'completed' ? 'translateY(-2px)' : 'none',
-          borderColor: story.status !== 'completed' ? 'primary.light' : 'divider',
+          boxShadow: '0 12px 24px -6px rgba(15, 23, 42, 0.12), 0 6px 12px -3px rgba(15, 23, 42, 0.08)',
+          transform: story.status !== 'completed' ? 'translateY(-4px) scale(1.01)' : 'translateY(-2px)',
+          borderColor: story.status !== 'completed' ? 'rgba(99, 102, 241, 0.3)' : 'rgba(15, 23, 42, 0.12)',
+          '&::before': {
+            opacity: 1,
+          },
         },
         '&:active': {
           cursor: story.status !== 'completed' ? 'grabbing' : 'default',
-          transform: story.status !== 'completed' ? 'scale(0.98)' : 'none',
+          transform: story.status !== 'completed' ? 'scale(0.98) translateY(-2px)' : 'scale(0.99)',
         },
       }}
     >
-      <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+      <CardContent sx={{ p: 2.5, pl: 3, '&:last-child': { pb: 2.5 } }}>
         <Typography variant="subtitle2" fontWeight={600} color="text.primary" gutterBottom sx={{ mb: 1.5 }}>
           {story.name}
         </Typography>

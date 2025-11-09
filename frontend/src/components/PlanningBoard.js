@@ -54,24 +54,32 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
     <Paper
       ref={drop}
       sx={{
-        p: 3,
+        p: 3.5,
         minHeight: '600px',
-        backgroundColor: isOver ? 'rgba(99, 102, 241, 0.05)' : 'background.paper',
+        backgroundColor: isOver ? 'rgba(99, 102, 241, 0.06)' : 'background.paper',
         border: '2px solid',
-        borderColor: isOver ? 'primary.main' : 'divider',
-        borderRadius: 3,
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        borderColor: isOver ? 'primary.main' : 'rgba(15, 23, 42, 0.08)',
+        borderRadius: 4,
+        transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
         position: 'relative',
+        boxShadow: isOver 
+          ? '0 12px 24px -6px rgba(99, 102, 241, 0.2), 0 6px 12px -3px rgba(99, 102, 241, 0.1)'
+          : '0 2px 8px 0 rgba(15, 23, 42, 0.06), 0 1px 4px 0 rgba(15, 23, 42, 0.04)',
         '&::before': isOver ? {
           content: '""',
           position: 'absolute',
           top: 0,
           left: 0,
           right: 0,
-          height: '4px',
+          height: '5px',
           background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
-          borderRadius: '12px 12px 0 0',
+          borderRadius: '16px 16px 0 0',
+          boxShadow: '0 2px 8px rgba(99, 102, 241, 0.4)',
         } : {},
+        '&:hover': {
+          borderColor: 'rgba(99, 102, 241, 0.2)',
+          boxShadow: '0 8px 16px -4px rgba(15, 23, 42, 0.1), 0 4px 8px -2px rgba(15, 23, 42, 0.08)',
+        },
       }}
     >
       <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2}>

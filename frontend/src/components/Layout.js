@@ -55,7 +55,18 @@ function Layout({ children }) {
         sx={{
           background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
           color: 'white',
-          minHeight: '64px !important',
+          minHeight: '72px !important',
+          boxShadow: '0 4px 12px -2px rgba(99, 102, 241, 0.3)',
+          position: 'relative',
+          '&::after': {
+            content: '""',
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: '1px',
+            background: 'linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.3) 50%, transparent 100%)',
+          },
         }}
       >
         <Typography 
@@ -64,9 +75,10 @@ function Layout({ children }) {
           component="div" 
           sx={{ 
             fontStyle: 'italic',
-            fontWeight: 700,
-            fontSize: '1.5rem',
-            letterSpacing: '-0.02em',
+            fontWeight: 800,
+            fontSize: '1.625rem',
+            letterSpacing: '-0.03em',
+            textShadow: '0 2px 4px rgba(0, 0, 0, 0.1)',
           }}
         >
           Done-ish
@@ -84,23 +96,37 @@ function Layout({ children }) {
                   if (isMobile) setMobileOpen(false);
                 }}
                 sx={{
-                  borderRadius: 2,
-                  py: 1.25,
-                  px: 2,
-                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                  borderRadius: 2.5,
+                  py: 1.5,
+                  px: 2.5,
+                  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                  position: 'relative',
                   '&.Mui-selected': {
-                    backgroundColor: 'primary.main',
+                    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
                     color: 'white',
+                    boxShadow: '0 4px 12px -2px rgba(99, 102, 241, 0.4)',
                     '&:hover': {
-                      backgroundColor: 'primary.dark',
+                      background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
+                      boxShadow: '0 6px 16px -4px rgba(99, 102, 241, 0.5)',
                     },
                     '& .MuiListItemIcon-root': {
                       color: 'white',
                     },
+                    '&::before': {
+                      content: '""',
+                      position: 'absolute',
+                      left: 0,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      width: '4px',
+                      height: '60%',
+                      background: 'rgba(255, 255, 255, 0.3)',
+                      borderRadius: '0 2px 2px 0',
+                    },
                   },
                   '&:hover': {
-                    backgroundColor: isSelected ? 'primary.dark' : 'action.hover',
-                    transform: 'translateX(4px)',
+                    backgroundColor: isSelected ? 'transparent' : 'rgba(99, 102, 241, 0.08)',
+                    transform: 'translateX(6px)',
                   },
                 }}
               >
@@ -136,10 +162,11 @@ function Layout({ children }) {
         sx={{
           width: { sm: `calc(100% - ${drawerWidth}px)` },
           ml: { sm: `${drawerWidth}px` },
-          backgroundColor: 'background.paper',
+          backgroundColor: 'rgba(255, 255, 255, 0.8)',
+          backdropFilter: 'blur(20px) saturate(180%)',
           borderBottom: '1px solid',
-          borderColor: 'divider',
-          backdropFilter: 'blur(10px)',
+          borderColor: 'rgba(15, 23, 42, 0.08)',
+          boxShadow: '0 1px 3px 0 rgba(15, 23, 42, 0.06)',
         }}
       >
         <Toolbar sx={{ minHeight: '64px !important' }}>
@@ -191,16 +218,17 @@ function Layout({ children }) {
         </Drawer>
         <Drawer
           variant="permanent"
-          sx={{
-            display: { xs: 'none', sm: 'block' },
-            '& .MuiDrawer-paper': { 
-              boxSizing: 'border-box', 
-              width: drawerWidth,
-              borderRight: '1px solid',
-              borderColor: 'divider',
-              backgroundColor: 'background.paper',
-            },
-          }}
+        sx={{
+          display: { xs: 'none', sm: 'block' },
+          '& .MuiDrawer-paper': { 
+            boxSizing: 'border-box', 
+            width: drawerWidth,
+            borderRight: '1px solid',
+            borderColor: 'rgba(15, 23, 42, 0.08)',
+            backgroundColor: 'background.paper',
+            boxShadow: '2px 0 8px 0 rgba(15, 23, 42, 0.04)',
+          },
+        }}
           open
         >
           {drawer}
