@@ -453,21 +453,21 @@ function StoriesPage() {
           }
         }
         
-        return `${startText} → ${endText}`;
+        return `${startText} - ${endText}`;
       }
       
       // Fallback if end iteration not found
       if (startWeekInfo) {
         if (typeof startWeekInfo === 'number') {
-          return `ITR${iteration.iterationNumber}.${startWeekInfo} → ITR${story.endIterationNumber}`;
+          return `ITR${iteration.iterationNumber}.${startWeekInfo} - ITR${story.endIterationNumber}`;
         } else {
-          return `ITR${iteration.iterationNumber}.${startWeekInfo.start} → ITR${story.endIterationNumber}`;
+          return `ITR${iteration.iterationNumber}.${startWeekInfo.start} - ITR${story.endIterationNumber}`;
         }
       }
-      return `ITR${iteration.iterationNumber} → ITR${story.endIterationNumber}`;
+      return `ITR${iteration.iterationNumber} - ITR${story.endIterationNumber}`;
     } else if (story.spansIterations && story.endIterationNumber) {
       // Fallback: if iteration is null but spanning fields are set
-      return `ITR? → ITR${story.endIterationNumber}`;
+      return `ITR? - ITR${story.endIterationNumber}`;
     } else {
       // Single iteration
       const weekInfo = getIterationWeekNumber(story, iteration);
@@ -590,7 +590,6 @@ function StoriesPage() {
         'Description': story.description || '',
         'Epic': epic?.name || '-',
         'Epic Priority': epic?.priority ? `P${epic.priority}` : '-',
-        'Story Points': story.storyPoints || '-',
         'Estimated Hours': story.estimatedHours || '-',
         'Priority': `P${story.priority}`,
         'Status': story.status || '',
@@ -741,7 +740,6 @@ function StoriesPage() {
                 </TableSortLabel>
               </TableCell>
               <TableCell>Epic Priority</TableCell>
-              <TableCell>Story Points</TableCell>
               <TableCell>
                 <TableSortLabel
                   active={sortBy === 'estimatedHours'}
@@ -799,7 +797,6 @@ function StoriesPage() {
                       <Chip label={`P${epic.priority}`} size="small" color="primary" variant="outlined" />
                     ) : '-'}
                   </TableCell>
-                  <TableCell>{story.storyPoints || '-'}</TableCell>
                   <TableCell>{story.estimatedHours ? `${story.estimatedHours}h` : '-'}</TableCell>
                   <TableCell>
                     <Chip label={`P${story.priority}`} size="small" />
