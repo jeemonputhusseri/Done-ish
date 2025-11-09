@@ -13,6 +13,7 @@ import StoriesPage from './pages/StoriesPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import LeavesHolidaysPage from './pages/LeavesHolidaysPage';
 import SettingsPage from './pages/SettingsPage';
+import NewsPage from './pages/NewsPage';
 
 const theme = createTheme({
   palette: {
@@ -134,7 +135,7 @@ const theme = createTheme({
     },
   },
   shape: {
-    borderRadius: 16,
+    borderRadius: 8,
   },
   shadows: [
     'none',
@@ -166,7 +167,7 @@ const theme = createTheme({
     MuiButton: {
       styleOverrides: {
         root: {
-          borderRadius: 12,
+          borderRadius: 8,
           padding: '12px 24px',
           boxShadow: 'none',
           fontWeight: 600,
@@ -199,7 +200,7 @@ const theme = createTheme({
     MuiCard: {
       styleOverrides: {
         root: {
-          borderRadius: 20,
+          borderRadius: 8,
           boxShadow: '0 2px 8px 0 rgba(15, 23, 42, 0.06), 0 1px 4px 0 rgba(15, 23, 42, 0.04)',
           border: '1px solid rgba(15, 23, 42, 0.06)',
           transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -230,7 +231,7 @@ const theme = createTheme({
     MuiPaper: {
       styleOverrides: {
         root: {
-          borderRadius: 20,
+          borderRadius: 8,
           backgroundImage: 'none',
           border: '1px solid rgba(15, 23, 42, 0.06)',
         },
@@ -248,7 +249,7 @@ const theme = createTheme({
     MuiChip: {
       styleOverrides: {
         root: {
-          borderRadius: 10,
+          borderRadius: 6,
           fontWeight: 500,
           fontSize: '0.8125rem',
           height: '28px',
@@ -263,7 +264,7 @@ const theme = createTheme({
       styleOverrides: {
         root: {
           '& .MuiOutlinedInput-root': {
-            borderRadius: 12,
+            borderRadius: 8,
             transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
             backgroundColor: 'rgba(15, 23, 42, 0.02)',
             '&:hover': {
@@ -287,7 +288,7 @@ const theme = createTheme({
     MuiListItemButton: {
       styleOverrides: {
         root: {
-          borderRadius: 12,
+          borderRadius: 6,
           transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
           '&:hover': {
             backgroundColor: 'rgba(99, 102, 241, 0.08)',
@@ -299,12 +300,12 @@ const theme = createTheme({
     MuiLinearProgress: {
       styleOverrides: {
         root: {
-          borderRadius: 10,
+          borderRadius: 4,
           height: 8,
           backgroundColor: 'rgba(15, 23, 42, 0.06)',
         },
         bar: {
-          borderRadius: 10,
+          borderRadius: 4,
         },
       },
     },
@@ -325,6 +326,7 @@ function App() {
             <Route path="/stories" element={<StoriesPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/leaves-holidays" element={<LeavesHolidaysPage />} />
+            <Route path="/news" element={<NewsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </Layout>

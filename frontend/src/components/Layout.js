@@ -24,6 +24,7 @@ import ArticleIcon from '@mui/icons-material/Article';
 import AnalyticsIcon from '@mui/icons-material/Analytics';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import SettingsIcon from '@mui/icons-material/Settings';
+import NewspaperIcon from '@mui/icons-material/Newspaper';
 
 const drawerWidth = 240;
 
@@ -35,6 +36,7 @@ const menuItems = [
   { text: 'Stories', icon: <ArticleIcon />, path: '/stories' },
   { text: 'Analytics', icon: <AnalyticsIcon />, path: '/analytics' },
   { text: 'Leaves & Holidays', icon: <CalendarTodayIcon />, path: '/leaves-holidays' },
+  { text: 'News', icon: <NewspaperIcon />, path: '/news' },
   { text: 'Settings', icon: <SettingsIcon />, path: '/settings' },
 ];
 

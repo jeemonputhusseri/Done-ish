@@ -73,7 +73,7 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
           right: 0,
           height: '5px',
           background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
-          borderRadius: '16px 16px 0 0',
+          borderRadius: '8px 8px 0 0',
           boxShadow: '0 2px 8px rgba(99, 102, 241, 0.4)',
         } : {},
         '&:hover': {
@@ -123,10 +123,10 @@ function IterationColumn({ iteration, iterations, stories, capacities, onStoryUp
             color={utilization > 100 ? 'error' : utilization > 80 ? 'warning' : 'success'}
             sx={{ 
               height: 10, 
-              borderRadius: 5,
+              borderRadius: 4,
               backgroundColor: 'grey.200',
               '& .MuiLinearProgress-bar': {
-                borderRadius: 5,
+                borderRadius: 4,
               },
             }}
           />

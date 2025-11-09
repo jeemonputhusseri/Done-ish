@@ -20,6 +20,7 @@ import {
   DialogContent,
   DialogActions,
   InputAdornment,
+  Collapse,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -28,8 +29,16 @@ import WarningIcon from '@mui/icons-material/Warning';
 import ErrorIcon from '@mui/icons-material/Error';
 import InfoIcon from '@mui/icons-material/Info';
 import LightbulbIcon from '@mui/icons-material/Lightbulb';
-import { insightsAPI, todosAPI, pisAPI, iterationsAPI, storiesAPI, analyticsAPI } from '../services/api';
-import { format, isPast, isToday, parseISO, differenceInCalendarDays } from 'date-fns';
+import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
+import EventIcon from '@mui/icons-material/Event';
+import PersonIcon from '@mui/icons-material/Person';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ListItemAvatar from '@mui/material/ListItemAvatar';
+import Avatar from '@mui/material/Avatar';
+import Divider from '@mui/material/Divider';
+import { insightsAPI, todosAPI, pisAPI, iterationsAPI, storiesAPI, analyticsAPI, leavesAPI, holidaysAPI, employeesAPI } from '../services/api';
+import { format, isPast, isToday, parseISO, differenceInCalendarDays, addDays, differenceInDays, startOfDay, isAfter, isBefore } from 'date-fns';
 import LinearProgress from '@mui/material/LinearProgress';
 
 function Dashboard() {
@@ -38,6 +47,9 @@ function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [currentPI, setCurrentPI] = useState(null);
   const [piProgress, setPiProgress] = useState(null);
+  const [upcomingLeaves, setUpcomingLeaves] = useState([]);
+  const [upcomingHolidays, setUpcomingHolidays] = useState([]);
+  const [goingGoodExpanded, setGoingGoodExpanded] = useState(false);
   const [todoDialogOpen, setTodoDialogOpen] = useState(false);
   const [todoFormData, setTodoFormData] = useState({
     title: '',
@@ -51,10 +63,16 @@ function Dashboard() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [insightsRes, todosRes, pisRes] = await Promise.all([
+      const today = startOfDay(new Date());
+      const twoWeeks = addDays(today, 14);
+      
+      const [insightsRes, todosRes, pisRes, leavesRes, holidaysRes, employeesRes] = await Promise.all([
         insightsAPI.getAll(),
         todosAPI.getAll(),
         pisAPI.getAll(),
+        leavesAPI.getAll(),
+        holidaysAPI.getAll(),
+        employeesAPI.getAll(),
       ]);
       setInsights(insightsRes.data);
       setTodos(todosRes.data);
@@ -67,6 +85,44 @@ function Dashboard() {
         setCurrentPI(activePI);
         await fetchPIProgress(activePI);
       }
+
+      // Fetch and filter upcoming leaves
+      const leaves = leavesRes.data || [];
+      const employees = employeesRes.data || [];
+      const upcomingLeavesList = leaves
+        .filter(leave => {
+          const startDate = parseISO(leave.startDate);
+          const endDate = parseISO(leave.endDate);
+          const startsInNext2Weeks = isAfter(startDate, today) && isBefore(startDate, twoWeeks);
+          const isCurrentlyOngoing = isBefore(startDate, today) && isAfter(endDate, today);
+          return startsInNext2Weeks || isCurrentlyOngoing;
+        })
+        .map(leave => {
+          const employee = employees.find(e => e.id === leave.employeeId);
+          return {
+            ...leave,
+            employeeName: employee?.name || 'Unknown',
+            daysUntil: differenceInDays(parseISO(leave.startDate), today),
+          };
+        })
+        .sort((a, b) => parseISO(a.startDate) - parseISO(b.startDate))
+        .slice(0, 5);
+      setUpcomingLeaves(upcomingLeavesList);
+
+      // Fetch and filter upcoming holidays
+      const holidays = holidaysRes.data || [];
+      const upcomingHolidaysList = holidays
+        .filter(holiday => {
+          const holidayDate = parseISO(holiday.date);
+          return isAfter(holidayDate, today) && isBefore(holidayDate, twoWeeks);
+        })
+        .map(holiday => ({
+          ...holiday,
+          daysUntil: differenceInDays(parseISO(holiday.date), today),
+        }))
+        .sort((a, b) => parseISO(a.date) - parseISO(b.date))
+        .slice(0, 5);
+      setUpcomingHolidays(upcomingHolidaysList);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
     } finally {
@@ -226,137 +282,406 @@ function Dashboard() {
         </Typography>
       </Box>
 
-      {/* Current PI Progress */}
-      {currentPI && piProgress && (
-        <Card 
-          sx={{ 
-            mb: 4,
-            background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.05) 0%, rgba(139, 92, 246, 0.02) 100%)',
-            border: '1px solid',
-            borderColor: 'primary.light',
-            position: 'relative',
-            overflow: 'hidden',
-            '&::before': {
-              content: '""',
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              height: '4px',
-              background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
-            },
-          }}
-        >
-          <CardContent sx={{ p: 3 }}>
-            <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={3} flexWrap="wrap" gap={2}>
-              <Box>
-                <Typography variant="h5" fontWeight={700} color="text.primary" gutterBottom>
-                  {currentPI.name}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {format(parseISO(currentPI.startDate), 'MMM dd, yyyy')} - {format(parseISO(currentPI.endDate), 'MMM dd, yyyy')}
-                </Typography>
-                {piProgress.currentIteration && (
-                  <Chip 
-                    label={`Current: ITR${piProgress.currentIteration.iterationNumber}`}
-                    color="primary"
-                    size="small"
-                    sx={{ mt: 1 }}
-                  />
-                )}
-              </Box>
-              <Box textAlign="right">
-                <Typography variant="h4" fontWeight={700} color="primary.main">
-                  {piProgress.overallProgress.toFixed(1)}%
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  Overall Progress
-                </Typography>
-              </Box>
-            </Box>
-
-            <Box sx={{ mb: 3 }}>
-              <LinearProgress
-                variant="determinate"
-                value={piProgress.overallProgress}
-                sx={{
-                  height: 12,
-                  borderRadius: 6,
-                  backgroundColor: 'grey.200',
-                  '& .MuiLinearProgress-bar': {
-                    borderRadius: 6,
+      <Box sx={{ display: 'flex', gap: 3, flexDirection: { xs: 'column', md: 'row' } }}>
+        {/* Left Side - PI Progress & Todo Notes (70%) */}
+        <Box sx={{ flex: { xs: '1', md: '0 0 70%' } }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {/* Current PI Progress */}
+            {currentPI && piProgress && (
+              <Card 
+                sx={{ 
+                  background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.05) 0%, rgba(139, 92, 246, 0.02) 100%)',
+                  border: '1px solid',
+                  borderColor: 'primary.light',
+                  position: 'relative',
+                  overflow: 'hidden',
+                  '&::before': {
+                    content: '""',
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: '4px',
                     background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
                   },
                 }}
-              />
-            </Box>
+              >
+                <CardContent sx={{ p: 3 }}>
+                  <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={3} flexWrap="wrap" gap={2}>
+                    <Box>
+                      <Typography variant="h5" fontWeight={700} color="text.primary" gutterBottom>
+                        {currentPI.name}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {format(parseISO(currentPI.startDate), 'MMM dd, yyyy')} - {format(parseISO(currentPI.endDate), 'MMM dd, yyyy')}
+                      </Typography>
+                      {piProgress.currentIteration && (
+                        <Chip 
+                          label={`Current: ITR${piProgress.currentIteration.iterationNumber}`}
+                          color="primary"
+                          size="small"
+                          sx={{ mt: 1 }}
+                        />
+                      )}
+                    </Box>
+                    <Box textAlign="right">
+                      <Typography variant="h4" fontWeight={700} color="primary.main">
+                        {piProgress.overallProgress.toFixed(1)}%
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        Overall Progress
+                      </Typography>
+                    </Box>
+                  </Box>
 
-            <Grid container spacing={3}>
-              <Grid item xs={12} sm={6} md={3}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary" gutterBottom>
-                    Stories
-                  </Typography>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {piProgress.completedStories} / {piProgress.totalStories}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {piProgress.storyProgress.toFixed(1)}% completed
-                  </Typography>
-                </Box>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary" gutterBottom>
-                    Story Points
-                  </Typography>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {piProgress.completedStoryPoints} / {piProgress.totalStoryPoints}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {piProgress.totalStoryPoints > 0 
-                      ? ((piProgress.completedStoryPoints / piProgress.totalStoryPoints) * 100).toFixed(1) 
-                      : 0}% completed
-                  </Typography>
-                </Box>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary" gutterBottom>
-                    Hours
-                  </Typography>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {piProgress.completedHours.toFixed(0)}h / {piProgress.totalHours.toFixed(0)}h
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {piProgress.totalHours > 0 
-                      ? ((piProgress.completedHours / piProgress.totalHours) * 100).toFixed(1) 
-                      : 0}% completed
-                  </Typography>
-                </Box>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Box>
-                  <Typography variant="body2" color="text.secondary" gutterBottom>
-                    Time Progress
-                  </Typography>
-                  <Typography variant="h5" fontWeight={700} color="text.primary">
-                    {piProgress.timeProgress.toFixed(1)}%
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {piProgress.iterations} iterations
-                  </Typography>
-                </Box>
-              </Grid>
-            </Grid>
-          </CardContent>
-        </Card>
-      )}
+                  <Box sx={{ mb: 3 }}>
+                    <LinearProgress
+                      variant="determinate"
+                      value={piProgress.overallProgress}
+                      sx={{
+                        height: 12,
+                        borderRadius: 6,
+                        backgroundColor: 'grey.200',
+                        '& .MuiLinearProgress-bar': {
+                          borderRadius: 6,
+                          background: 'linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%)',
+                        },
+                      }}
+                    />
+                  </Box>
 
-      <Grid container spacing={3}>
-        {/* Left Half - Insights */}
-        <Grid item xs={12} md={6}>
-          <Grid container spacing={3} direction="column">
+                  <Grid container spacing={3}>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <Box>
+                        <Typography variant="body2" color="text.secondary" gutterBottom>
+                          Stories
+                        </Typography>
+                        <Typography variant="h5" fontWeight={700} color="text.primary">
+                          {piProgress.completedStories} / {piProgress.totalStories}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {piProgress.storyProgress.toFixed(1)}% completed
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <Box>
+                        <Typography variant="body2" color="text.secondary" gutterBottom>
+                          Story Points
+                        </Typography>
+                        <Typography variant="h5" fontWeight={700} color="text.primary">
+                          {piProgress.completedStoryPoints} / {piProgress.totalStoryPoints}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {piProgress.totalStoryPoints > 0 
+                            ? ((piProgress.completedStoryPoints / piProgress.totalStoryPoints) * 100).toFixed(1) 
+                            : 0}% completed
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <Box>
+                        <Typography variant="body2" color="text.secondary" gutterBottom>
+                          Hours
+                        </Typography>
+                        <Typography variant="h5" fontWeight={700} color="text.primary">
+                          {piProgress.completedHours.toFixed(0)}h / {piProgress.totalHours.toFixed(0)}h
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {piProgress.totalHours > 0 
+                            ? ((piProgress.completedHours / piProgress.totalHours) * 100).toFixed(1) 
+                            : 0}% completed
+                        </Typography>
+                      </Box>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <Box>
+                        <Typography variant="body2" color="text.secondary" gutterBottom>
+                          Time Progress
+                        </Typography>
+                        <Typography variant="h5" fontWeight={700} color="text.primary">
+                          {piProgress.timeProgress.toFixed(1)}%
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {piProgress.iterations} iterations
+                        </Typography>
+                      </Box>
+                    </Grid>
+                  </Grid>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Todo Notes */}
+          <Card 
+            sx={{ 
+              height: '100%',
+              background: 'linear-gradient(135deg, #fffef0 0%, #fff9e6 100%)',
+              border: '1px solid',
+              borderColor: 'rgba(0, 0, 0, 0.1)',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
+              position: 'relative',
+              '&::before': {
+                content: '""',
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '4px',
+                height: '100%',
+                background: 'linear-gradient(180deg, #fbbf24 0%, #f59e0b 100%)',
+              },
+            }}
+          >
+            <CardContent sx={{ p: 2 }}>
+              <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                <Typography variant="h6" fontWeight={600} color="text.primary">
+                  Todo Notes
+                </Typography>
+                <IconButton
+                  size="small"
+                  onClick={() => setTodoDialogOpen(true)}
+                  sx={{
+                    bgcolor: 'rgba(251, 191, 36, 0.2)',
+                    '&:hover': {
+                      bgcolor: 'rgba(251, 191, 36, 0.3)',
+                    },
+                  }}
+                >
+                  <AddIcon fontSize="small" />
+                </IconButton>
+              </Box>
+              {todos.length > 0 ? (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {todos.map((todo, index) => {
+                    const dateStatus = getDateStatus(todo.targetDate);
+                    return (
+                      <Box
+                        key={todo.id}
+                        sx={{
+                          position: 'relative',
+                          p: 1.5,
+                          bgcolor: todo.completed ? 'rgba(0, 0, 0, 0.03)' : 'rgba(255, 255, 255, 0.7)',
+                          border: '1px solid',
+                          borderColor: todo.completed ? 'rgba(0, 0, 0, 0.1)' : 'rgba(251, 191, 36, 0.3)',
+                          borderRadius: 1,
+                          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
+                          transition: 'all 0.2s ease',
+                          transform: todo.completed ? 'scale(0.98)' : 'scale(1)',
+                          '&:hover': {
+                            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
+                            transform: todo.completed ? 'scale(0.99)' : 'scale(1.01)',
+                            borderColor: 'rgba(251, 191, 36, 0.5)',
+                          },
+                        }}
+                      >
+                        <Box display="flex" alignItems="flex-start" gap={1}>
+                          <Checkbox
+                            checked={todo.completed === 1}
+                            onChange={() => handleToggleTodo(todo)}
+                            size="small"
+                            sx={{ 
+                              p: 0.5,
+                              '& .MuiSvgIcon-root': { fontSize: 18 },
+                            }}
+                          />
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Box display="flex" alignItems="center" gap={1} flexWrap="wrap" mb={0.5}>
+                              <Typography
+                                variant="body2"
+                                sx={{
+                                  textDecoration: todo.completed ? 'line-through' : 'none',
+                                  opacity: todo.completed ? 0.5 : 1,
+                                  fontWeight: todo.completed ? 400 : 500,
+                                  fontSize: '0.875rem',
+                                }}
+                              >
+                                {todo.title || todo.text}
+                              </Typography>
+                              {todo.targetDate && (
+                                <Chip
+                                  label={format(parseISO(todo.targetDate), 'MMM dd')}
+                                  size="small"
+                                  sx={{
+                                    height: 20,
+                                    fontSize: '0.7rem',
+                                    bgcolor: dateStatus === 'overdue'
+                                      ? 'rgba(239, 68, 68, 0.15)'
+                                      : dateStatus === 'today'
+                                      ? 'rgba(245, 158, 11, 0.15)'
+                                      : 'rgba(0, 0, 0, 0.05)',
+                                    color: dateStatus === 'overdue'
+                                      ? '#dc2626'
+                                      : dateStatus === 'today'
+                                      ? '#d97706'
+                                      : 'text.secondary',
+                                    border: '1px solid',
+                                    borderColor: dateStatus === 'overdue'
+                                      ? 'rgba(239, 68, 68, 0.3)'
+                                      : dateStatus === 'today'
+                                      ? 'rgba(245, 158, 11, 0.3)'
+                                      : 'rgba(0, 0, 0, 0.1)',
+                                  }}
+                                />
+                              )}
+                            </Box>
+                            {todo.description && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{
+                                  display: 'block',
+                                  fontSize: '0.75rem',
+                                  opacity: todo.completed ? 0.4 : 0.7,
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                {todo.description}
+                              </Typography>
+                            )}
+                          </Box>
+                          <IconButton
+                            size="small"
+                            onClick={() => handleDeleteTodo(todo.id)}
+                            sx={{
+                              p: 0.5,
+                              opacity: 0.6,
+                              '&:hover': {
+                                opacity: 1,
+                                bgcolor: 'rgba(239, 68, 68, 0.1)',
+                              },
+                            }}
+                          >
+                            <DeleteIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', textAlign: 'center', py: 2 }}>
+                  No todos yet. Click + to add one!
+                </Typography>
+              )}
+            </CardContent>
+          </Card>
+          </Box>
+        </Box>
+
+        {/* Right Side - Upcoming Leaves/Holidays & Insights (30%) */}
+        <Box sx={{ flex: { xs: '1', md: '0 0 30%' } }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {/* Upcoming Leaves */}
+            <Card>
+              <CardContent>
+                <Box display="flex" alignItems="center" gap={1} mb={2}>
+                  <CalendarTodayIcon color="primary" />
+                  <Typography variant="h6" fontWeight={600}>
+                    Upcoming Leaves
+                  </Typography>
+                </Box>
+                {upcomingLeaves.length > 0 ? (
+                  <List>
+                    {upcomingLeaves.map((leave, index) => (
+                      <React.Fragment key={leave.id}>
+                        <ListItem>
+                          <ListItemAvatar>
+                            <Avatar sx={{ bgcolor: 'primary.main' }}>
+                              <PersonIcon />
+                            </Avatar>
+                          </ListItemAvatar>
+                          <ListItemText
+                            primary={
+                              <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+                                <Typography variant="subtitle2" fontWeight={600}>
+                                  {leave.employeeName}
+                                </Typography>
+                                <Chip 
+                                  label={leave.type} 
+                                  size="small" 
+                                  color={leave.type === 'vacation' ? 'primary' : 'default'}
+                                />
+                              </Box>
+                            }
+                            secondary={
+                              <Box>
+                                <Typography variant="body2" color="text.secondary">
+                                  {format(parseISO(leave.startDate), 'MMM dd')} - {format(parseISO(leave.endDate), 'MMM dd')}
+                                </Typography>
+                                {leave.daysUntil >= 0 && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    {leave.daysUntil === 0 ? 'Starting today' : `${leave.daysUntil} day${leave.daysUntil > 1 ? 's' : ''} from now`}
+                                  </Typography>
+                                )}
+                              </Box>
+                            }
+                          />
+                        </ListItem>
+                        {index < upcomingLeaves.length - 1 && <Divider variant="inset" component="li" />}
+                      </React.Fragment>
+                    ))}
+                  </List>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    No upcoming leaves
+                  </Typography>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Upcoming Holidays */}
+            <Card>
+              <CardContent>
+                <Box display="flex" alignItems="center" gap={1} mb={2}>
+                  <EventIcon color="secondary" />
+                  <Typography variant="h6" fontWeight={600}>
+                    Upcoming Holidays
+                  </Typography>
+                </Box>
+                {upcomingHolidays.length > 0 ? (
+                  <List>
+                    {upcomingHolidays.map((holiday, index) => (
+                      <React.Fragment key={holiday.id}>
+                        <ListItem>
+                          <ListItemAvatar>
+                            <Avatar sx={{ bgcolor: 'secondary.main' }}>
+                              <EventIcon />
+                            </Avatar>
+                          </ListItemAvatar>
+                          <ListItemText
+                            primary={
+                              <Typography variant="subtitle2" fontWeight={600}>
+                                {holiday.name}
+                              </Typography>
+                            }
+                            secondary={
+                              <Box>
+                                <Typography variant="body2" color="text.secondary">
+                                  {format(parseISO(holiday.date), 'MMM dd, yyyy')}
+                                </Typography>
+                                {holiday.daysUntil >= 0 && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    {holiday.daysUntil === 0 ? 'Today' : `${holiday.daysUntil} day${holiday.daysUntil > 1 ? 's' : ''} from now`}
+                                  </Typography>
+                                )}
+                              </Box>
+                            }
+                          />
+                        </ListItem>
+                        {index < upcomingHolidays.length - 1 && <Divider variant="inset" component="li" />}
+                      </React.Fragment>
+                    ))}
+                  </List>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    No upcoming holidays
+                  </Typography>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Insights */}
+            <Grid container spacing={3} direction="column">
             {/* What's Going Good */}
             <Grid item xs={12}>
           <Card 
@@ -379,62 +704,73 @@ function Dashboard() {
             }}
           >
             <CardContent sx={{ p: 3 }}>
-              <Box display="flex" alignItems="center" mb={3}>
-                <Box
-                  sx={{
-                    p: 1.5,
-                    borderRadius: 2,
-                    backgroundColor: 'success.main',
-                    color: 'white',
-                    mr: 2,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <CheckCircleIcon sx={{ fontSize: 24 }} />
+              <Box display="flex" alignItems="center" justifyContent="space-between" mb={goingGoodExpanded ? 3 : 0}>
+                <Box display="flex" alignItems="center">
+                  <Box
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 2,
+                      backgroundColor: 'success.main',
+                      color: 'white',
+                      mr: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <CheckCircleIcon sx={{ fontSize: 24 }} />
+                  </Box>
+                  <Typography variant="h5" fontWeight={700} color="text.primary">
+                    What's Going Good
+                  </Typography>
                 </Box>
-                <Typography variant="h5" fontWeight={700} color="text.primary">
-                  What's Going Good
-                </Typography>
+                <IconButton
+                  size="small"
+                  onClick={() => setGoingGoodExpanded(!goingGoodExpanded)}
+                  sx={{ ml: 2 }}
+                >
+                  {goingGoodExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                </IconButton>
               </Box>
-              {insights.goingGood.length > 0 ? (
-                <List sx={{ '& .MuiListItem-root': { px: 0, py: 1.5 } }}>
-                  {insights.goingGood.map((item, index) => (
-                    <ListItem 
-                      key={index} 
-                      sx={{ 
-                        px: 0,
-                        borderRadius: 2,
-                        mb: 1,
-                        transition: 'all 0.2s ease',
-                        '&:hover': {
-                          backgroundColor: 'rgba(16, 185, 129, 0.05)',
-                          transform: 'translateX(4px)',
-                        },
-                      }}
-                    >
-                      <Box display="flex" alignItems="flex-start" width="100%">
-                        <Box sx={{ mt: 0.5 }}>
-                          {getIcon(item.type)}
+              <Collapse in={goingGoodExpanded}>
+                {insights.goingGood.length > 0 ? (
+                  <List sx={{ '& .MuiListItem-root': { px: 0, py: 1.5 } }}>
+                    {insights.goingGood.map((item, index) => (
+                      <ListItem 
+                        key={index} 
+                        sx={{ 
+                          px: 0,
+                          borderRadius: 2,
+                          mb: 1,
+                          transition: 'all 0.2s ease',
+                          '&:hover': {
+                            backgroundColor: 'rgba(16, 185, 129, 0.05)',
+                            transform: 'translateX(4px)',
+                          },
+                        }}
+                      >
+                        <Box display="flex" alignItems="flex-start" width="100%">
+                          <Box sx={{ mt: 0.5 }}>
+                            {getIcon(item.type)}
+                          </Box>
+                          <Box sx={{ ml: 2, flex: 1 }}>
+                            <Typography variant="subtitle2" fontWeight={600} color="text.primary" gutterBottom>
+                              {item.title}
+                            </Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
+                              {item.message}
+                            </Typography>
+                          </Box>
                         </Box>
-                        <Box sx={{ ml: 2, flex: 1 }}>
-                          <Typography variant="subtitle2" fontWeight={600} color="text.primary" gutterBottom>
-                            {item.title}
-                          </Typography>
-                          <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-                            {item.message}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    </ListItem>
-                  ))}
-                </List>
-              ) : (
-                <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-                  No positive insights available at the moment.
-                </Typography>
-              )}
+                      </ListItem>
+                    ))}
+                  </List>
+                ) : (
+                  <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                    No positive insights available at the moment.
+                  </Typography>
+                )}
+              </Collapse>
             </CardContent>
           </Card>
             </Grid>
@@ -630,113 +966,10 @@ function Dashboard() {
             </CardContent>
           </Card>
             </Grid>
-          </Grid>
-        </Grid>
-
-        {/* Right Half - Todo Notes */}
-        <Grid item xs={12} md={6}>
-          <Card 
-            sx={{ 
-              height: '100%',
-              border: '1px solid',
-              borderColor: 'divider',
-            }}
-          >
-            <CardContent sx={{ p: 3 }}>
-              <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-                <Typography variant="h5" fontWeight={700} color="text.primary">
-                  Todo Notes
-                </Typography>
-                <Button
-                  size="medium"
-                  variant="contained"
-                  startIcon={<AddIcon />}
-                  onClick={() => setTodoDialogOpen(true)}
-                  sx={{
-                    borderRadius: 2,
-                    textTransform: 'none',
-                    fontWeight: 600,
-                  }}
-                >
-                  Add Todo
-                </Button>
-              </Box>
-              {todos.length > 0 ? (
-                <List sx={{ '& .MuiListItem-root': { px: 0 } }}>
-                  {todos.map((todo) => {
-                    const dateStatus = getDateStatus(todo.targetDate);
-                    return (
-                      <ListItem
-                        key={todo.id}
-                        sx={{
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          borderRadius: 2,
-                          mb: 1.5,
-                          p: 2,
-                          bgcolor: todo.completed ? 'action.disabledBackground' : 'background.paper',
-                          transition: 'all 0.2s ease',
-                          '&:hover': {
-                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
-                            transform: 'translateY(-2px)',
-                            borderColor: 'primary.light',
-                          },
-                        }}
-                      >
-                        <Checkbox
-                          checked={todo.completed === 1}
-                          onChange={() => handleToggleTodo(todo)}
-                        />
-                        <ListItemText
-                          primary={
-                            <Box display="flex" alignItems="center" gap={1}>
-                              <Typography
-                                variant="body1"
-                                sx={{
-                                  textDecoration: todo.completed ? 'line-through' : 'none',
-                                  opacity: todo.completed ? 0.6 : 1,
-                                }}
-                              >
-                                {todo.title || todo.text}
-                              </Typography>
-                              {todo.targetDate && (
-                                <Chip
-                                  label={format(parseISO(todo.targetDate), 'MMM dd')}
-                                  size="small"
-                                  color={
-                                    dateStatus === 'overdue'
-                                      ? 'error'
-                                      : dateStatus === 'today'
-                                      ? 'warning'
-                                      : 'default'
-                                  }
-                                  variant="outlined"
-                                />
-                              )}
-                            </Box>
-                          }
-                          secondary={todo.description}
-                        />
-                        <IconButton
-                          size="small"
-                          onClick={() => handleDeleteTodo(todo.id)}
-                          sx={{ ml: 1 }}
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </ListItem>
-                    );
-                  })}
-                </List>
-              ) : (
-                <Typography variant="body2" color="textSecondary">
-                  No todos yet. Add one to get started!
-                </Typography>
-              )}
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
+            </Grid>
+          </Box>
+        </Box>
+      </Box>
 
       {/* Todo Dialog */}
       <Dialog open={todoDialogOpen} onClose={() => setTodoDialogOpen(false)} maxWidth="sm" fullWidth>
