@@ -9,6 +9,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   Paper,
   IconButton,
   Dialog,
@@ -54,6 +55,8 @@ function StoriesPage() {
   const [addDependencyOpen, setAddDependencyOpen] = useState(false);
   const [dependencyType, setDependencyType] = useState('story'); // 'story' or 'epic'
   const [dependencyTarget, setDependencyTarget] = useState('');
+  const [sortBy, setSortBy] = useState(null);
+  const [sortOrder, setSortOrder] = useState('asc');
   const [formData, setFormData] = useState({
     epicId: '',
     name: '',
@@ -334,6 +337,80 @@ function StoriesPage() {
     }
   };
 
+  const handleSort = (column) => {
+    if (sortBy === column) {
+      // Toggle sort order if clicking the same column
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      // Set new column and default to ascending
+      setSortBy(column);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortedStories = () => {
+    if (!sortBy) return stories;
+
+    return [...stories].sort((a, b) => {
+      let aValue, bValue;
+
+      switch (sortBy) {
+        case 'epic':
+          const epicA = epics.find(e => e.id === a.epicId);
+          const epicB = epics.find(e => e.id === b.epicId);
+          aValue = epicA?.name || '';
+          bValue = epicB?.name || '';
+          break;
+        case 'estimatedHours':
+          aValue = a.estimatedHours ?? null;
+          bValue = b.estimatedHours ?? null;
+          break;
+        case 'priority':
+          aValue = a.priority ?? null;
+          bValue = b.priority ?? null;
+          break;
+        case 'assignee':
+          const assigneeA = employees.find(e => e.id === a.assigneeId);
+          const assigneeB = employees.find(e => e.id === b.assigneeId);
+          aValue = assigneeA?.name || '';
+          bValue = assigneeB?.name || '';
+          break;
+        case 'status':
+          aValue = a.status || '';
+          bValue = b.status || '';
+          break;
+        default:
+          return 0;
+      }
+
+      // Handle empty/null values - put them at the end
+      const aIsEmpty = aValue === '' || aValue === null || aValue === undefined;
+      const bIsEmpty = bValue === '' || bValue === null || bValue === undefined;
+      
+      if (aIsEmpty && !bIsEmpty) return 1;
+      if (!aIsEmpty && bIsEmpty) return -1;
+      if (aIsEmpty && bIsEmpty) return 0;
+
+      // Handle numeric comparison
+      if (sortBy === 'estimatedHours' || sortBy === 'priority') {
+        const numA = Number(aValue);
+        const numB = Number(bValue);
+        if (sortOrder === 'asc') {
+          return numA - numB;
+        } else {
+          return numB - numA;
+        }
+      }
+
+      // Handle string comparison
+      if (sortOrder === 'asc') {
+        return aValue.localeCompare(bValue);
+      } else {
+        return bValue.localeCompare(aValue);
+      }
+    });
+  };
+
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
@@ -341,6 +418,8 @@ function StoriesPage() {
       </Box>
     );
   }
+
+  const sortedStories = getSortedStories();
 
   return (
     <Box>
@@ -420,13 +499,53 @@ function StoriesPage() {
           <TableHead>
             <TableRow>
               <TableCell>Name</TableCell>
-              <TableCell>Epic</TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={sortBy === 'epic'}
+                  direction={sortBy === 'epic' ? sortOrder : 'asc'}
+                  onClick={() => handleSort('epic')}
+                >
+                  Epic
+                </TableSortLabel>
+              </TableCell>
               <TableCell>Epic Priority</TableCell>
               <TableCell>Story Points</TableCell>
-              <TableCell>Est (h)</TableCell>
-              <TableCell>Priority</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Assignee</TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={sortBy === 'estimatedHours'}
+                  direction={sortBy === 'estimatedHours' ? sortOrder : 'asc'}
+                  onClick={() => handleSort('estimatedHours')}
+                >
+                  Est (h)
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={sortBy === 'priority'}
+                  direction={sortBy === 'priority' ? sortOrder : 'asc'}
+                  onClick={() => handleSort('priority')}
+                >
+                  Priority
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={sortBy === 'status'}
+                  direction={sortBy === 'status' ? sortOrder : 'asc'}
+                  onClick={() => handleSort('status')}
+                >
+                  Status
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={sortBy === 'assignee'}
+                  direction={sortBy === 'assignee' ? sortOrder : 'asc'}
+                  onClick={() => handleSort('assignee')}
+                >
+                  Assignee
+                </TableSortLabel>
+              </TableCell>
               <TableCell>Iteration</TableCell>
               <TableCell>Days</TableCell>
               <TableCell>Locked</TableCell>
@@ -434,7 +553,7 @@ function StoriesPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {stories.map((story) => {
+            {sortedStories.map((story) => {
               const epic = epics.find(e => e.id === story.epicId);
               const assignee = employees.find(e => e.id === story.assigneeId);
               const iteration = iterations.find(i => i.id === story.iterationId);

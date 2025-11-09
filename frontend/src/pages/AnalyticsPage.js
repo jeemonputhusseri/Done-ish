@@ -114,25 +114,6 @@ function AnalyticsPage() {
         <Alert severity="info">Please select a PI to view analytics</Alert>
       ) : (
         <Grid container spacing={3}>
-          <Grid item xs={12}>
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>
-                Velocity Trend
-              </Typography>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={velocityData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="iterationNumber" label={{ value: 'ITR', position: 'insideBottom', offset: -5 }} />
-                  <YAxis />
-                  <Tooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="completedStories" stroke="#8884d8" name="Completed Stories" />
-                  <Line type="monotone" dataKey="completedStoryPoints" stroke="#82ca9d" name="Story Points" />
-                </LineChart>
-              </ResponsiveContainer>
-            </Paper>
-          </Grid>
-
           <Grid item xs={12} md={6}>
             <Paper sx={{ p: 3 }}>
               <Typography variant="h6" gutterBottom>
@@ -202,6 +183,25 @@ function AnalyticsPage() {
                   </tbody>
                 </table>
               </Box>
+            </Paper>
+          </Grid>
+
+          <Grid item xs={12}>
+            <Paper sx={{ p: 3 }}>
+              <Typography variant="h6" gutterBottom>
+                Velocity Trend
+              </Typography>
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={velocityData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="iterationNumber" label={{ value: 'ITR', position: 'insideBottom', offset: -5 }} />
+                  <YAxis />
+                  <Tooltip />
+                  <Legend />
+                  <Line type="monotone" dataKey="completedStories" stroke="#8884d8" name="Completed Stories" />
+                  <Line type="monotone" dataKey="completedStoryPoints" stroke="#82ca9d" name="Story Points" />
+                </LineChart>
+              </ResponsiveContainer>
             </Paper>
           </Grid>
         </Grid>
