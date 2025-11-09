@@ -779,7 +779,6 @@ function StoriesPage() {
               <TableCell>Iteration</TableCell>
               <TableCell>Year Week</TableCell>
               <TableCell>Days</TableCell>
-              <TableCell>Locked</TableCell>
               <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
@@ -828,42 +827,42 @@ function StoriesPage() {
                       )
                     ) : '-'}
                   </TableCell>
-                  <TableCell>
-                    <IconButton
-                      size="small"
-                      onClick={() => handleToggleLock(story)}
-                      color={story.assigneeLocked ? 'primary' : 'default'}
-                      title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
-                    >
-                      {story.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
-                    </IconButton>
-                  </TableCell>
                   <TableCell align="right">
-                    <IconButton
-                      size="small"
-                      onClick={() => handleAutoPlan(story)}
-                      disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || story.assigneeLocked}
-                      title={
-                        story.status === 'backlog' || story.status === 'completed'
-                          ? 'Cannot auto-plan story in this status'
-                          : story.assigneeLocked
-                          ? 'Cannot auto-plan story with locked assignee'
-                          : 'Auto-plan this story (respects existing assignee and iteration)'
-                      }
-                      color="primary"
-                    >
-                      {autoPlanningStoryId === story.id ? (
-                        <CircularProgress size={20} />
-                      ) : (
-                        <AutoAwesomeIcon fontSize="small" />
-                      )}
-                    </IconButton>
-                    <IconButton size="small" onClick={() => handleOpen(story)}>
-                      <EditIcon />
-                    </IconButton>
-                    <IconButton size="small" onClick={() => handleDelete(story.id)}>
-                      <DeleteIcon />
-                    </IconButton>
+                    <Box sx={{ display: 'flex', flexWrap: 'nowrap', gap: 0.5, justifyContent: 'flex-end' }}>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleToggleLock(story)}
+                        color={story.assigneeLocked ? 'primary' : 'default'}
+                        title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+                      >
+                        {story.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleAutoPlan(story)}
+                        disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || story.assigneeLocked}
+                        title={
+                          story.status === 'backlog' || story.status === 'completed'
+                            ? 'Cannot auto-plan story in this status'
+                            : story.assigneeLocked
+                            ? 'Cannot auto-plan story with locked assignee'
+                            : 'Auto-plan this story (respects existing assignee and iteration)'
+                        }
+                        color="primary"
+                      >
+                        {autoPlanningStoryId === story.id ? (
+                          <CircularProgress size={20} />
+                        ) : (
+                          <AutoAwesomeIcon fontSize="small" />
+                        )}
+                      </IconButton>
+                      <IconButton size="small" onClick={() => handleOpen(story)}>
+                        <EditIcon />
+                      </IconButton>
+                      <IconButton size="small" onClick={() => handleDelete(story.id)}>
+                        <DeleteIcon />
+                      </IconButton>
+                    </Box>
                   </TableCell>
                 </TableRow>
               );

@@ -171,6 +171,7 @@ router.put('/:id', async (req, res) => {
     }
 
     // If status is changing to backlog, clear all assignment fields
+    // IMPORTANT: However, if the story is locked, preserve its assignments
     // For completed stories, keep iterationId and assigneeId for tracking progress
     let finalAssigneeId = assigneeId;
     let finalIterationId = iterationId;
@@ -183,14 +184,37 @@ router.put('/:id', async (req, res) => {
     
     if (status === 'backlog') {
       // Backlog stories should not have assignments
-      finalAssigneeId = null;
-      finalIterationId = null;
-      finalStartDate = null;
-      finalEndDate = null;
-      finalStartDay = null;
-      finalEndDay = null;
-      finalSpansIterations = 0;
-      finalEndIterationNumber = null;
+      // BUT: If story is locked, preserve assignments to respect the lock
+      if (!oldStory.assigneeLocked) {
+        finalAssigneeId = null;
+        finalIterationId = null;
+        finalStartDate = null;
+        finalEndDate = null;
+        finalStartDay = null;
+        finalEndDay = null;
+        finalSpansIterations = 0;
+        finalEndIterationNumber = null;
+      } else {
+        // Story is locked - preserve existing assignments even when moving to backlog
+        if (finalAssigneeId === undefined || finalAssigneeId === null) {
+          finalAssigneeId = oldStory.assigneeId;
+        }
+        if (finalIterationId === undefined || finalIterationId === null) {
+          finalIterationId = oldStory.iterationId;
+        }
+        if (finalStartDate === undefined || finalStartDate === null) {
+          finalStartDate = oldStory.startDate;
+        }
+        if (finalEndDate === undefined || finalEndDate === null) {
+          finalEndDate = oldStory.endDate;
+        }
+        if (finalStartDay === undefined || finalStartDay === null) {
+          finalStartDay = oldStory.startDay;
+        }
+        if (finalEndDay === undefined || finalEndDay === null) {
+          finalEndDay = oldStory.endDay;
+        }
+      }
     } else if (status === 'completed') {
       // For completed stories, keep iterationId and assigneeId for tracking
       // But clear day-level scheduling details as they're no longer needed

@@ -512,16 +512,16 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       continue;
     }
     
+    // IMPORTANT: Skip if locked - Locked stories should NEVER be reassigned or cleared
+    if (story.assigneeLocked) {
+      console.log(`  🔒 Skipping "${story.name}" - assignee is locked (preserving assignment)`);
+      continue;
+    }
+    
     // Skip if already fully planned (has assignee, iteration, and day info)
     if (story.assigneeId && story.assigneeId !== '' && 
         story.iterationId && story.startDay != null && story.endDay != null) {
       console.log(`  ✓ Skipping "${story.name}" - already fully planned`);
-      continue;
-    }
-    
-    // Skip if locked
-    if (story.assigneeId && story.assigneeLocked) {
-      console.log(`  🔒 Skipping "${story.name}" - assignee is locked`);
       continue;
     }
     
@@ -1051,6 +1051,12 @@ router.post('/story/:storyId', async (req, res) => {
           return;
         }
 
+        // IMPORTANT: Skip if locked - Locked stories should NEVER be reassigned
+        if (story.assigneeLocked) {
+          res.status(400).json({ error: 'Story assignee is locked and cannot be reassigned' });
+          return;
+        }
+
         // Skip if already fully planned (has all day info)
         if (story.assigneeId && story.assigneeId !== '' && 
             story.iterationId && story.startDay != null && story.endDay != null) {
@@ -1064,12 +1070,6 @@ router.post('/story/:storyId', async (req, res) => {
         // Skip if backlog or completed
         if (story.status === 'backlog' || story.status === 'completed') {
           res.status(400).json({ error: 'Cannot assign story in backlog or completed status' });
-          return;
-        }
-
-        // Skip if locked
-        if (story.assigneeId && story.assigneeLocked) {
-          res.status(400).json({ error: 'Story assignee is locked' });
           return;
         }
 
@@ -1592,6 +1592,8 @@ router.post('/clear-assignments', async (req, res) => {
     const db = getDb();
     const { piId } = req.body;
     
+    // IMPORTANT: Do NOT clear assignments for locked stories
+    // Locked stories should maintain their assignments
     let query = `UPDATE stories 
                  SET assigneeId = NULL, 
                      iterationId = NULL, 
@@ -1601,7 +1603,8 @@ router.post('/clear-assignments', async (req, res) => {
                      endDate = NULL,
                      spansIterations = 0,
                      endIterationNumber = NULL
-                 WHERE status != 'completed'`;
+                 WHERE status != 'completed'
+                 AND (assigneeLocked = 0 OR assigneeLocked IS NULL)`;
     const params = [];
     
     // If piId is provided, only clear assignments for that PI's stories
@@ -1619,9 +1622,9 @@ router.post('/clear-assignments', async (req, res) => {
         return;
       }
       
-      console.log(`Cleared assignments for ${this.changes} stories`);
+      console.log(`Cleared assignments for ${this.changes} stories (locked stories were preserved)`);
       res.json({ 
-        message: `Successfully cleared assignments for ${this.changes} stories`,
+        message: `Successfully cleared assignments for ${this.changes} stories (locked stories were preserved)`,
         cleared: this.changes 
       });
     });
