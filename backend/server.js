@@ -16,6 +16,7 @@ const configRoutes = require('./routes/config');
 const todosRoutes = require('./routes/todos');
 const insightsRoutes = require('./routes/insights');
 const autoAssignRoutes = require('./routes/autoAssign');
+const newsRoutes = require('./routes/news');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -42,6 +43,7 @@ app.use('/api/config', configRoutes);
 app.use('/api/todos', todosRoutes);
 app.use('/api/insights', insightsRoutes);
 app.use('/api/auto-assign', autoAssignRoutes);
+app.use('/api/news', newsRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'PI Planning API is running' });

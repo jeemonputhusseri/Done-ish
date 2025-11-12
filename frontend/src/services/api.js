@@ -160,5 +160,10 @@ export const insightsAPI = {
   getAll: () => api.get('/insights'),
 };
 
+// News
+export const newsAPI = {
+  getAll: () => api.get('/news'),
+};
+
 export default api;
 

@@ -33,8 +33,8 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CloseIcon from '@mui/icons-material/Close';
-import { epicsAPI, storiesAPI } from '../services/api';
-import { format } from 'date-fns';
+import { epicsAPI, storiesAPI, iterationsAPI, pisAPI } from '../services/api';
+import { format, getISOWeek, parseISO, eachDayOfInterval, differenceInCalendarDays } from 'date-fns';
 
 // Epic status colors
 const epicStatusColors = {
@@ -63,6 +63,8 @@ const priorityLabels = {
 function EpicsPage() {
   const [epics, setEpics] = useState([]);
   const [stories, setStories] = useState([]);
+  const [iterations, setIterations] = useState([]);
+  const [pis, setPis] = useState([]);
   const [expandedEpics, setExpandedEpics] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
@@ -88,12 +90,22 @@ function EpicsPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [epicsRes, storiesRes] = await Promise.all([
+      const [epicsRes, storiesRes, pisRes] = await Promise.all([
         epicsAPI.getAll(),
         storiesAPI.getAll(),
+        pisAPI.getAll(),
       ]);
       setEpics(epicsRes.data);
       setStories(storiesRes.data);
+      setPis(pisRes.data);
+      
+      // Fetch all iterations
+      const allIterations = [];
+      for (const pi of pisRes.data) {
+        const iterRes = await iterationsAPI.getAll(pi.id);
+        allIterations.push(...iterRes.data);
+      }
+      setIterations(allIterations);
     } catch (error) {
       setError('Failed to fetch data');
     } finally {
@@ -265,6 +277,225 @@ function EpicsPage() {
     }
   };
 
+  // Helper function to calculate year week number
+  const getYearWeekNumber = (startDate, endDate) => {
+    if (!startDate) return '-';
+    try {
+      const start = parseISO(startDate);
+      const startWeek = getISOWeek(start);
+      
+      if (!endDate) {
+        return `Week.${startWeek}`;
+      }
+      
+      const end = parseISO(endDate);
+      const endWeek = getISOWeek(end);
+      
+      if (startWeek === endWeek) {
+        return `Week.${startWeek}`;
+      }
+      
+      return `Week.${startWeek} - Week.${endWeek}`;
+    } catch (error) {
+      return '-';
+    }
+  };
+
+  // Helper function to get epic dates (from epic or calculated from stories)
+  const getEpicDates = (epic) => {
+    const epicStories = getEpicStories(epic.id);
+    
+    // If epic has explicit dates, use them
+    if (epic.startDate && epic.endDate) {
+      return { startDate: epic.startDate, endDate: epic.endDate };
+    }
+    
+    // Otherwise, calculate from stories
+    if (epicStories.length === 0) {
+      return { startDate: null, endDate: null };
+    }
+    
+    const storiesWithDates = epicStories.filter(s => s.startDate && s.endDate);
+    if (storiesWithDates.length === 0) {
+      return { startDate: null, endDate: null };
+    }
+    
+    // Find earliest start date and latest end date
+    let earliestStart = null;
+    let latestEnd = null;
+    
+    for (const story of storiesWithDates) {
+      try {
+        const storyStart = parseISO(story.startDate);
+        const storyEnd = parseISO(story.endDate);
+        
+        if (!earliestStart || storyStart < earliestStart) {
+          earliestStart = storyStart;
+        }
+        if (!latestEnd || storyEnd > latestEnd) {
+          latestEnd = storyEnd;
+        }
+      } catch (error) {
+        // Skip invalid dates
+      }
+    }
+    
+    return {
+      startDate: earliestStart ? format(earliestStart, 'yyyy-MM-dd') : null,
+      endDate: latestEnd ? format(latestEnd, 'yyyy-MM-dd') : null,
+    };
+  };
+
+  // Helper function to find iterations that overlap with epic dates
+  const getEpicIterations = (epic) => {
+    const dates = getEpicDates(epic);
+    if (!dates.startDate || !dates.endDate) return [];
+    
+    try {
+      const epicStart = parseISO(dates.startDate);
+      const epicEnd = parseISO(dates.endDate);
+      
+      return iterations.filter(iter => {
+        const iterStart = parseISO(iter.startDate);
+        const iterEnd = parseISO(iter.endDate);
+        
+        // Check if iteration overlaps with epic
+        return (iterStart <= epicEnd && iterEnd >= epicStart);
+      });
+    } catch (error) {
+      return [];
+    }
+  };
+
+  // Helper function to calculate iteration week number (based on working days)
+  const getEpicIterationWeekNumber = (epicStartDate, epicEndDate, iteration) => {
+    if (!epicStartDate || !iteration) return null;
+    try {
+      const epicStart = parseISO(epicStartDate);
+      const iterationStart = parseISO(iteration.startDate);
+      
+      // Calculate working days from iteration start to epic start
+      let startWorkingDays = 0;
+      const startDays = eachDayOfInterval({ start: iterationStart, end: epicStart });
+      
+      for (const day of startDays) {
+        const dayOfWeek = day.getDay();
+        // Skip weekends (0 = Sunday, 6 = Saturday)
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          startWorkingDays++;
+        }
+      }
+      
+      // Calculate start week number (1-indexed, 5 working days per week)
+      const startWeekNumber = Math.ceil(startWorkingDays / 5);
+      
+      // If no end date or same as start date, return single week
+      if (!epicEndDate || epicStartDate === epicEndDate) {
+        return startWeekNumber;
+      }
+      
+      // Calculate end week number
+      const epicEnd = parseISO(epicEndDate);
+      let endWorkingDays = 0;
+      const endDays = eachDayOfInterval({ start: iterationStart, end: epicEnd });
+      
+      for (const day of endDays) {
+        const dayOfWeek = day.getDay();
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          endWorkingDays++;
+        }
+      }
+      
+      const endWeekNumber = Math.ceil(endWorkingDays / 5);
+      
+      if (startWeekNumber === endWeekNumber) {
+        return startWeekNumber;
+      }
+      
+      return { start: startWeekNumber, end: endWeekNumber };
+    } catch (error) {
+      return null;
+    }
+  };
+
+  // Helper function to format iteration with week numbers
+  const formatEpicIteration = (epic) => {
+    const dates = getEpicDates(epic);
+    const epicIterations = getEpicIterations(epic);
+    
+    if (epicIterations.length === 0) {
+      return '-';
+    }
+    
+    if (epicIterations.length === 1) {
+      const iter = epicIterations[0];
+      const weekInfo = getEpicIterationWeekNumber(dates.startDate, dates.endDate, iter);
+      
+      if (weekInfo) {
+        if (typeof weekInfo === 'number') {
+          return `ITR${iter.iterationNumber}.${weekInfo}`;
+        } else {
+          return `ITR${iter.iterationNumber}.${weekInfo.start}-${weekInfo.end}`;
+        }
+      }
+      return `ITR${iter.iterationNumber}`;
+    }
+    
+    // Multiple iterations
+    const sortedIters = epicIterations.sort((a, b) => 
+      new Date(a.startDate) - new Date(b.startDate)
+    );
+    
+    const firstIter = sortedIters[0];
+    const lastIter = sortedIters[sortedIters.length - 1];
+    
+    // Calculate week for first iteration
+    const firstWeekInfo = getEpicIterationWeekNumber(dates.startDate, dates.endDate, firstIter);
+    
+    // Calculate week for last iteration (use end date)
+    const lastWeekInfo = getEpicIterationWeekNumber(dates.endDate, dates.endDate, lastIter);
+    
+    let startText = `ITR${firstIter.iterationNumber}`;
+    if (firstWeekInfo) {
+      if (typeof firstWeekInfo === 'number') {
+        startText = `ITR${firstIter.iterationNumber}.${firstWeekInfo}`;
+      } else {
+        startText = `ITR${firstIter.iterationNumber}.${firstWeekInfo.start}`;
+      }
+    }
+    
+    let endText = `ITR${lastIter.iterationNumber}`;
+    if (lastWeekInfo) {
+      if (typeof lastWeekInfo === 'number') {
+        endText = `ITR${lastIter.iterationNumber}.${lastWeekInfo}`;
+      } else {
+        endText = `ITR${lastIter.iterationNumber}.${lastWeekInfo.start}`;
+      }
+    }
+    
+    if (firstIter.id === lastIter.id) {
+      if (firstWeekInfo && typeof firstWeekInfo === 'object') {
+        return `ITR${firstIter.iterationNumber}.${firstWeekInfo.start}-${firstWeekInfo.end}`;
+      }
+      return startText;
+    }
+    
+    return `${startText} - ${endText}`;
+  };
+
+  // Helper function to calculate days
+  const getDays = (startDate, endDate) => {
+    if (!startDate || !endDate) return '-';
+    try {
+      const start = parseISO(startDate);
+      const end = parseISO(endDate);
+      const days = differenceInCalendarDays(end, start) + 1;
+      return `${days} days`;
+    } catch (error) {
+      return '-';
+    }
+  };
+
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
@@ -296,6 +527,9 @@ function EpicsPage() {
               <TableCell>Description</TableCell>
               <TableCell>Priority</TableCell>
               <TableCell>Status</TableCell>
+              <TableCell>Iteration</TableCell>
+              <TableCell>Year Week</TableCell>
+              <TableCell>Days</TableCell>
               <TableCell>Start Date</TableCell>
               <TableCell>End Date</TableCell>
               <TableCell align="right">Actions</TableCell>
@@ -358,8 +592,23 @@ function EpicsPage() {
                     })()}
                   </Box>
                 </TableCell>
-                <TableCell>{epic.startDate ? format(new Date(epic.startDate), 'MMM dd, yyyy') : '-'}</TableCell>
-                <TableCell>{epic.endDate ? format(new Date(epic.endDate), 'MMM dd, yyyy') : '-'}</TableCell>
+                <TableCell>{formatEpicIteration(epic)}</TableCell>
+                <TableCell>{(() => {
+                  const dates = getEpicDates(epic);
+                  return getYearWeekNumber(dates.startDate, dates.endDate);
+                })()}</TableCell>
+                <TableCell>{(() => {
+                  const dates = getEpicDates(epic);
+                  return getDays(dates.startDate, dates.endDate);
+                })()}</TableCell>
+                <TableCell>{(() => {
+                  const dates = getEpicDates(epic);
+                  return dates.startDate ? format(new Date(dates.startDate), 'MMM dd, yyyy') : '-';
+                })()}</TableCell>
+                <TableCell>{(() => {
+                  const dates = getEpicDates(epic);
+                  return dates.endDate ? format(new Date(dates.endDate), 'MMM dd, yyyy') : '-';
+                })()}</TableCell>
                 <TableCell align="right">
                   <IconButton size="small" onClick={() => handleOpen(epic)}>
                     <EditIcon />
@@ -370,7 +619,7 @@ function EpicsPage() {
                 </TableCell>
               </TableRow>
               <TableRow>
-                <TableCell style={{ paddingBottom: 0, paddingTop: 0 }} colSpan={7}>
+                <TableCell style={{ paddingBottom: 0, paddingTop: 0 }} colSpan={10}>
                   <Collapse in={expandedEpics.has(epic.id)} timeout="auto" unmountOnExit>
                     <Box sx={{ margin: 2 }}>
                       <Typography variant="h6" gutterBottom>
