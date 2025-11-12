@@ -4,35 +4,77 @@ const axios = require('axios');
 const { getDb } = require('../database/init');
 const { parseISO, format, isAfter, isBefore, addDays, startOfDay, differenceInDays } = require('date-fns');
 
-// Keywords relevant to planning, project management, agile, etc.
+// Keywords for news that could impact planning, features, or team availability
 const RELEVANT_KEYWORDS = [
-  'project management',
-  'agile',
-  'scrum',
-  'sprint planning',
-  'PI planning',
-  'program increment',
-  'sprint',
-  'iteration',
-  'velocity',
-  'capacity planning',
-  'resource planning',
-  'team planning',
-  'roadmap',
-  'backlog',
-  'epic',
-  'user story',
-  'kanban',
-  'lean',
-  'devops',
-  'software development',
-  'product management',
-  'release planning',
-  'milestone',
-  'delivery',
-  'sprint retrospective',
-  'daily standup',
-  'sprint review',
+  // Holidays & Public Events
+  'public holiday',
+  'national holiday',
+  'government holiday',
+  'bank holiday',
+  'festival',
+  'celebration',
+  'observance',
+  
+  // Disasters & Emergencies
+  'natural disaster',
+  'earthquake',
+  'flood',
+  'hurricane',
+  'typhoon',
+  'cyclone',
+  'wildfire',
+  'pandemic',
+  'outbreak',
+  'emergency',
+  'evacuation',
+  'alert',
+  'warning',
+  
+  // Tech News & Security
+  'security breach',
+  'data breach',
+  'cyber attack',
+  'vulnerability',
+  'zero-day',
+  'outage',
+  'downtime',
+  'service disruption',
+  'API change',
+  'deprecation',
+  'breaking change',
+  'major update',
+  'release',
+  'launch',
+  
+  // Industry & Business
+  'layoff',
+  'hiring freeze',
+  'acquisition',
+  'merger',
+  'partnership',
+  'regulation',
+  'compliance',
+  'GDPR',
+  'privacy law',
+  
+  // Infrastructure & Services
+  'cloud outage',
+  'AWS',
+  'Azure',
+  'Google Cloud',
+  'GitHub',
+  'GitLab',
+  'npm',
+  'package',
+  'dependency',
+  
+  // Work & Leave Related
+  'remote work',
+  'work from home',
+  'office closure',
+  'strike',
+  'labor',
+  'union',
 ];
 
 // News sources configuration
@@ -44,12 +86,15 @@ const NEWS_SOURCES = [
       if (!process.env.NEWS_API_KEY) return [];
       
       try {
-        // Fetch news about project management, agile, etc.
+        // Fetch news that could impact planning and features
         const queries = [
-          'project management',
-          'agile methodology',
-          'scrum framework',
-          'software development',
+          'technology news',
+          'software security',
+          'cyber attack',
+          'public holiday',
+          'natural disaster',
+          'tech outage',
+          'API deprecation',
         ];
         
         const allArticles = [];
@@ -68,9 +113,14 @@ const NEWS_SOURCES = [
             
             if (response.data && response.data.articles) {
               allArticles.push(...response.data.articles.map(article => ({
-                ...article,
+                title: article.title,
+                description: article.description,
+                url: article.url,
+                publishedAt: article.publishedAt,
                 source: 'NewsAPI',
-                category: 'Technology',
+                author: article.author || article.source?.name || 'Unknown',
+                imageUrl: article.urlToImage || article.image || null,
+                category: getNewsCategory(article.title + ' ' + (article.description || '')),
                 relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || '')),
               })));
             }
@@ -119,8 +169,11 @@ const NEWS_SOURCES = [
                                (typeof article.tags === 'string' ? [article.tags] : 
                                (article.tags ? [String(article.tags)] : []));
               const tagsText = tagsArray.join(' ');
-              const text = (article.title + ' ' + tagsText).toLowerCase();
-              return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
+              const text = (article.title + ' ' + (article.description || '') + ' ' + tagsText).toLowerCase();
+              // For Dev.to, be more lenient - include tech news even if not exact keyword match
+              // But prioritize articles with relevant keywords
+              return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase())) ||
+                     (text.includes('tech') || text.includes('security') || text.includes('outage') || text.includes('update'));
             });
           
           return filtered.map(article => ({
@@ -131,7 +184,7 @@ const NEWS_SOURCES = [
             source: 'Dev.to',
             author: article.user?.name || 'Unknown',
             imageUrl: article.cover_image || article.social_image,
-            category: 'Development',
+            category: getNewsCategory(article.title + ' ' + (article.description || '')),
             relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || '')),
           }));
         }
@@ -164,13 +217,16 @@ const NEWS_SOURCES = [
         const stories = await Promise.all(storyPromises);
         const validStories = stories.filter(s => s && s.data);
         
-        // Less strict filtering - just check title
+        // Filter for news that could impact planning/features
         return validStories
           .map(response => response.data)
           .filter(story => {
             if (!story.title) return false;
-            const text = story.title.toLowerCase();
-            return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
+            const text = (story.title + ' ' + (story.text || '')).toLowerCase();
+            // Include tech news, security, outages, etc.
+            return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase())) ||
+                   text.includes('outage') || text.includes('breach') || text.includes('vulnerability') ||
+                   text.includes('deprecat') || text.includes('breaking change') || text.includes('API');
           })
           .map(story => ({
             title: story.title,
@@ -179,7 +235,8 @@ const NEWS_SOURCES = [
             publishedAt: new Date(story.time * 1000).toISOString(),
             source: 'Hacker News',
             author: story.by || 'Unknown',
-            category: 'Technology',
+            imageUrl: null, // Hacker News doesn't provide images
+            category: getNewsCategory(story.title + ' ' + (story.text || '')),
             relevanceScore: calculateRelevanceScore(story.title + ' ' + (story.text || '')),
           }));
       } catch (error) {
@@ -189,11 +246,12 @@ const NEWS_SOURCES = [
     },
   },
   {
-    name: 'Reddit - Project Management',
+    name: 'Reddit - Tech & News',
     enabled: true,
     fetch: async () => {
       try {
-        const subreddits = ['projectmanagement', 'agile', 'scrum', 'productmanagement'];
+        // Focus on news subreddits that could impact planning
+        const subreddits = ['technology', 'programming', 'sysadmin', 'devops', 'aws', 'azure'];
         const allPosts = [];
         
         for (const subreddit of subreddits) {
@@ -212,7 +270,10 @@ const NEWS_SOURCES = [
                 .filter(post => {
                   if (!post.title) return false;
                   const text = (post.title + ' ' + (post.selftext || '')).toLowerCase();
-                  return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
+                  // Include news about outages, security, updates, etc.
+                  return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase())) ||
+                         text.includes('outage') || text.includes('breach') || text.includes('deprecat') ||
+                         text.includes('breaking') || text.includes('vulnerability') || text.includes('security');
                 })
                 .map(post => ({
                   title: post.title,
@@ -221,7 +282,10 @@ const NEWS_SOURCES = [
                   publishedAt: new Date(post.created_utc * 1000).toISOString(),
                   source: `Reddit - r/${subreddit}`,
                   author: post.author || 'Unknown',
-                  category: 'Community',
+                  imageUrl: post.preview?.images?.[0]?.source?.url ? 
+                           post.preview.images[0].source.url.replace(/&amp;/g, '&') : 
+                           (post.thumbnail && post.thumbnail !== 'self' && post.thumbnail !== 'default' ? post.thumbnail : null),
+                  category: getNewsCategory(post.title + ' ' + (post.selftext || '')),
                   relevanceScore: calculateRelevanceScore(post.title + ' ' + (post.selftext || '')),
                 }));
               
@@ -289,16 +353,27 @@ const NEWS_SOURCES = [
                   const text = item.title.toLowerCase();
                   return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
                 })
-                .map(item => ({
-                  title: item.title || 'Untitled',
-                  description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
-                  url: item.link || '',
-                  publishedAt: item.pubDate || new Date().toISOString(),
-                  source: 'Medium',
-                  author: item.author || 'Unknown',
-                  category: 'Articles',
-                  relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
-                }));
+                .map(item => {
+                  // Extract image from Medium description (usually in img tags)
+                  let imageUrl = null;
+                  if (item.description) {
+                    const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                    if (imgMatch && imgMatch[1]) {
+                      imageUrl = imgMatch[1];
+                    }
+                  }
+                  return {
+                    title: item.title || 'Untitled',
+                    description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                    url: item.link || '',
+                    publishedAt: item.pubDate || new Date().toISOString(),
+                    source: 'Medium',
+                    author: item.author || 'Unknown',
+                    imageUrl: imageUrl || item.thumbnail || null,
+                    category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                    relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                  };
+                });
               
               allArticles.push(...articles);
             } else {
@@ -358,16 +433,27 @@ const NEWS_SOURCES = [
               const text = item.title.toLowerCase();
               return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
             })
-            .map(item => ({
-              title: item.title || 'Untitled',
-              description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
-              url: item.link || '',
-              publishedAt: item.pubDate || new Date().toISOString(),
-              source: 'TechCrunch',
-              author: item.author || 'TechCrunch',
-              category: 'Technology',
-              relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
-            }));
+            .map(item => {
+              // Extract image from TechCrunch description
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'TechCrunch',
+                author: item.author || 'TechCrunch',
+                imageUrl: imageUrl || item.thumbnail || item.enclosure?.url || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+              };
+            });
         } else {
           // Silently skip invalid responses
         }
@@ -420,16 +506,27 @@ const NEWS_SOURCES = [
               const text = item.title.toLowerCase();
               return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
             })
-            .map(item => ({
-              title: item.title || 'Untitled',
-              description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
-              url: item.link || '',
-              publishedAt: item.pubDate || new Date().toISOString(),
-              source: 'InfoQ',
-              author: item.author || 'InfoQ',
-              category: 'Technology',
-              relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
-            }));
+            .map(item => {
+              // Extract image from InfoQ description
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'InfoQ',
+                author: item.author || 'InfoQ',
+                imageUrl: imageUrl || item.thumbnail || item.enclosure?.url || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+              };
+            });
         } else {
           // Silently skip invalid responses
         }
@@ -455,18 +552,60 @@ function calculateRelevanceScore(text) {
   RELEVANT_KEYWORDS.forEach(keyword => {
     const keywordLower = keyword.toLowerCase();
     if (lowerText.includes(keywordLower)) {
-      // Higher score for exact matches and important keywords
-      if (keywordLower.includes('planning') || keywordLower.includes('agile') || keywordLower.includes('scrum') || keywordLower.includes('PI planning')) {
-        score += 3;
-      } else if (keywordLower.includes('sprint') || keywordLower.includes('iteration') || keywordLower.includes('velocity')) {
-        score += 2;
+      // Higher score for critical impact keywords
+      if (keywordLower.includes('disaster') || keywordLower.includes('emergency') || keywordLower.includes('outage') || 
+          keywordLower.includes('breach') || keywordLower.includes('attack') || keywordLower.includes('vulnerability')) {
+        score += 5; // Critical - high impact
+      } else if (keywordLower.includes('holiday') || keywordLower.includes('strike') || keywordLower.includes('closure')) {
+        score += 4; // High impact on availability
+      } else if (keywordLower.includes('deprecat') || keywordLower.includes('breaking change') || keywordLower.includes('API')) {
+        score += 4; // High impact on features
+      } else if (keywordLower.includes('security') || keywordLower.includes('compliance') || keywordLower.includes('regulation')) {
+        score += 3; // Medium-high impact
       } else {
-        score += 1;
+        score += 1; // General relevance
       }
     }
   });
   
   return score;
+}
+
+// Categorize news based on content
+function getNewsCategory(text) {
+  if (!text) return 'General';
+  
+  const lowerText = text.toLowerCase();
+  
+  if (lowerText.includes('holiday') || lowerText.includes('festival') || lowerText.includes('celebration')) {
+    return 'Holidays & Events';
+  }
+  if (lowerText.includes('disaster') || lowerText.includes('earthquake') || lowerText.includes('flood') || 
+      lowerText.includes('hurricane') || lowerText.includes('pandemic') || lowerText.includes('emergency')) {
+    return 'Disasters & Emergencies';
+  }
+  if (lowerText.includes('breach') || lowerText.includes('attack') || lowerText.includes('vulnerability') || 
+      lowerText.includes('security') || lowerText.includes('cyber')) {
+    return 'Security & Threats';
+  }
+  if (lowerText.includes('outage') || lowerText.includes('downtime') || lowerText.includes('disruption') || 
+      lowerText.includes('AWS') || lowerText.includes('Azure') || lowerText.includes('cloud')) {
+    return 'Infrastructure & Outages';
+  }
+  if (lowerText.includes('deprecat') || lowerText.includes('breaking change') || lowerText.includes('API') || 
+      lowerText.includes('update') || lowerText.includes('release')) {
+    return 'Tech Updates & Changes';
+  }
+  if (lowerText.includes('layoff') || lowerText.includes('hiring') || lowerText.includes('acquisition') || 
+      lowerText.includes('merger') || lowerText.includes('regulation')) {
+    return 'Business & Industry';
+  }
+  if (lowerText.includes('remote') || lowerText.includes('work from home') || lowerText.includes('office closure') || 
+      lowerText.includes('strike') || lowerText.includes('labor')) {
+    return 'Work & Availability';
+  }
+  
+  return 'Technology';
 }
 
 // Get planning-related news from internal data
@@ -512,6 +651,7 @@ async function getPlanningNews(db) {
                     publishedAt: iter.startDate,
                     source: 'Internal Planning',
                     category: 'Planning',
+                    imageUrl: null, // Internal planning items don't have images
                     relevanceScore: 10,
                     isInternal: true,
                     iterationId: iter.id,

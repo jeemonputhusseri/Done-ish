@@ -4,6 +4,7 @@ import {
   Typography,
   Card,
   CardContent,
+  CardMedia,
   Grid,
   Chip,
   CircularProgress,
@@ -218,6 +219,22 @@ function NewsPage() {
                   },
                 }}
               >
+                {item.imageUrl && (
+                  <CardMedia
+                    component="img"
+                    height="200"
+                    image={item.imageUrl}
+                    alt={item.title}
+                    sx={{
+                      objectFit: 'cover',
+                      backgroundColor: 'grey.200',
+                    }}
+                    onError={(e) => {
+                      // Hide image if it fails to load
+                      e.target.style.display = 'none';
+                    }}
+                  />
+                )}
                 <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 2.5 }}>
                   <Box display="flex" alignItems="flex-start" justifyContent="space-between" mb={1.5}>
                     <Box display="flex" gap={1} flexWrap="wrap" alignItems="center">
