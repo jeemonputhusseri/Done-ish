@@ -1027,6 +1027,8 @@ function Dashboard() {
                         const isTodayDate = isToday(day);
                         const isPastDate = isPast(day) && !isTodayDate;
                         const isSelected = isSameDay(day, selectedDate);
+                        const dayOfWeek = day.getDay();
+                        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6; // Sunday = 0, Saturday = 6
                         const events = getDateEvents(day);
                         const dateColor = getDateColor(day);
                         const iteration = getIterationForDate(day);
@@ -1107,7 +1109,7 @@ function Dashboard() {
                                   : isSelected 
                                   ? 'primary.main' 
                                   : dateColor || 'rgba(15, 23, 42, 0.08)',
-                                ...(iterationColor && {
+                                ...(iterationColor && !isWeekend && {
                                   borderBottom: `3px solid ${iterationColor}`,
                                 }),
                                 backgroundColor: isTodayDate
@@ -1116,6 +1118,8 @@ function Dashboard() {
                                   ? 'rgba(37, 99, 235, 0.1)'
                                   : dateColor
                                   ? `${dateColor}15`
+                                  : isWeekend && !isPastDate
+                                  ? 'rgba(15, 23, 42, 0.05)'
                                   : isPastDate
                                   ? 'rgba(15, 23, 42, 0.02)'
                                   : 'transparent',
@@ -1132,6 +1136,8 @@ function Dashboard() {
                                     ? '#ffffff'
                                     : isSelected
                                     ? 'primary.main'
+                                    : isWeekend && isCurrentMonth
+                                    ? 'rgba(15, 23, 42, 0.5)'
                                     : isCurrentMonth
                                     ? 'text.primary'
                                     : 'text.disabled',
