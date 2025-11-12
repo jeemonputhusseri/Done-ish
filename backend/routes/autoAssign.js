@@ -100,7 +100,10 @@ router.post('/stories', async (req, res) => {
     const params = [];
     
     if (ignoreLocked) {
-      query += " AND (s.assigneeLocked = 0 OR s.assigneeLocked IS NULL) AND (s.iterationLocked = 0 OR s.iterationLocked IS NULL)";
+      // Only exclude stories where BOTH assignee AND iteration are locked
+      // If only assignee is locked, we can still assign iteration
+      // If only iteration is locked, we can still assign assignee
+      query += " AND NOT (s.assigneeLocked = 1 AND s.iterationLocked = 1)";
     }
     
     // Exclude already fully planned stories (have assignee, iterationId, startDay, endDay)

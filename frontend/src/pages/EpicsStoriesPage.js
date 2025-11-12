@@ -40,6 +40,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import DownloadIcon from '@mui/icons-material/Download';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import * as XLSX from 'xlsx';
 import { getISOWeek, parseISO, eachDayOfInterval, format, differenceInCalendarDays } from 'date-fns';
 import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI } from '../services/api';
@@ -84,6 +85,15 @@ function EpicsStoriesPage() {
   const [expandedEpics, setExpandedEpics] = useState(new Set());
   const [replanDialogOpen, setReplanDialogOpen] = useState(false);
   const [pendingAutoAssign, setPendingAutoAssign] = useState(null);
+  
+  // Bulk import state
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkImportText, setBulkImportText] = useState('');
+  const [bulkImportConfirmOpen, setBulkImportConfirmOpen] = useState(false);
+  const [bulkImportConfirmData, setBulkImportConfirmData] = useState(null);
+  const [bulkImportResultsOpen, setBulkImportResultsOpen] = useState(false);
+  const [bulkImportResults, setBulkImportResults] = useState(null);
+  const [processingBulkImport, setProcessingBulkImport] = useState(false);
   
   // Epic dialog state
   const [epicDialogOpen, setEpicDialogOpen] = useState(false);
@@ -466,6 +476,355 @@ function EpicsStoriesPage() {
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (error) {
       setError(error.response?.data?.error || 'Failed to clear assignments');
+    }
+  };
+
+  // Bulk Import Functions
+  const parseBulkImportData = (text) => {
+    const lines = text.split('\n').filter(line => line.trim());
+    if (lines.length === 0) {
+      return { error: 'No data found. Please paste data from Excel.' };
+    }
+
+    // Detect delimiter (tab or comma)
+    const firstLine = lines[0];
+    const hasTabs = firstLine.includes('\t');
+    const delimiter = hasTabs ? '\t' : (firstLine.includes(',') ? ',' : '\t');
+
+    // Parse header row
+    const headerLine = lines[0].split(delimiter);
+    const headers = headerLine.map(h => h.trim().toLowerCase());
+    
+    // Expected columns: Epic, Epic priority, Story, Story priority, Estimation, Assignee
+    const epicIdx = headers.findIndex(h => h.includes('epic') && !h.includes('priority'));
+    const epicPriorityIdx = headers.findIndex(h => h.includes('epic') && h.includes('priority'));
+    const storyIdx = headers.findIndex(h => h.includes('story') && !h.includes('priority'));
+    const storyPriorityIdx = headers.findIndex(h => h.includes('story') && h.includes('priority'));
+    const estimationIdx = headers.findIndex(h => h.includes('estimation') || h.includes('est'));
+    const assigneeIdx = headers.findIndex(h => h.includes('assignee') || h.includes('assign'));
+
+    if (epicIdx === -1 || storyIdx === -1) {
+      return { error: 'Required columns not found. Expected: Epic, Story' };
+    }
+
+    const items = [];
+    let currentEpic = null;
+    let currentEpicPriority = null;
+
+    for (let i = 1; i < lines.length; i++) {
+      const cells = lines[i].split(delimiter).map(c => c.trim());
+      
+      // Skip if story is blank
+      const storyName = storyIdx >= 0 && cells[storyIdx] ? cells[storyIdx] : '';
+      if (!storyName) {
+        continue;
+      }
+
+      // Check if this row has an epic (epic column is not blank)
+      const epicName = epicIdx >= 0 && cells[epicIdx] ? cells[epicIdx] : '';
+      if (epicName) {
+        currentEpic = epicName;
+        currentEpicPriority = epicPriorityIdx >= 0 && cells[epicPriorityIdx] ? cells[epicPriorityIdx] : null;
+      }
+
+      // If no epic in this row, use previous epic
+      if (!currentEpic) {
+        continue; // Skip stories without epic
+      }
+
+      const storyPriority = storyPriorityIdx >= 0 && cells[storyPriorityIdx] ? cells[storyPriorityIdx] : null;
+      const estimation = estimationIdx >= 0 && cells[estimationIdx] ? cells[estimationIdx] : null;
+      const assignee = assigneeIdx >= 0 && cells[assigneeIdx] ? cells[assigneeIdx] : null;
+
+      items.push({
+        epicName: currentEpic,
+        epicPriority: currentEpicPriority,
+        storyName: storyName,
+        storyPriority: storyPriority,
+        estimation: estimation,
+        assignee: assignee,
+        rowNumber: i + 1,
+      });
+    }
+
+    return { items };
+  };
+
+  const validateBulkImportData = (items) => {
+    const errors = [];
+    const warnings = [];
+    const employeeMap = new Map(employees.map(emp => [emp.name.toLowerCase(), emp]));
+
+    // Group by epic to validate epic priority once per epic
+    const epicGroups = new Map();
+    for (const item of items) {
+      if (!epicGroups.has(item.epicName)) {
+        epicGroups.set(item.epicName, []);
+      }
+      epicGroups.get(item.epicName).push(item);
+    }
+
+    for (const [epicName, epicItems] of epicGroups.entries()) {
+      const firstItem = epicItems[0];
+      
+      // Validate epic priority (mandatory, must be integer)
+      if (!firstItem.epicPriority || firstItem.epicPriority.trim() === '') {
+        errors.push(`Epic "${epicName}": Epic priority is mandatory`);
+      } else {
+        const priority = parseInt(firstItem.epicPriority);
+        if (isNaN(priority) || !Number.isInteger(parseFloat(firstItem.epicPriority)) || priority < 1) {
+          errors.push(`Epic "${epicName}": Epic priority must be a positive integer`);
+        }
+      }
+
+      // Validate each story in this epic
+      for (const item of epicItems) {
+        // Validate story priority (default to 1)
+        if (item.storyPriority && item.storyPriority.trim() !== '') {
+          const priority = parseInt(item.storyPriority);
+          if (isNaN(priority) || priority < 1 || priority > 5) {
+            warnings.push(`Row ${item.rowNumber}: Story priority invalid for "${item.storyName}", defaulting to 1`);
+          }
+        }
+
+        // Validate estimation
+        if (item.estimation && item.estimation.trim() !== '') {
+          const est = parseFloat(item.estimation);
+          if (isNaN(est) || est <= 0) {
+            warnings.push(`Row ${item.rowNumber}: Estimation invalid for "${item.storyName}", will be ignored`);
+          }
+        }
+
+        // Validate assignee
+        if (item.assignee && item.assignee.trim() !== '') {
+          const assigneeLower = item.assignee.toLowerCase();
+          if (!employeeMap.has(assigneeLower)) {
+            warnings.push(`Row ${item.rowNumber}: Could not identify employee "${item.assignee}" for story "${item.storyName}"`);
+          }
+        }
+      }
+    }
+
+    return { errors, warnings };
+  };
+
+  const handleBulkImportPaste = () => {
+    setError(null);
+    const parsed = parseBulkImportData(bulkImportText);
+    if (parsed.error) {
+      setError(parsed.error);
+      return;
+    }
+
+    if (!parsed.items || parsed.items.length === 0) {
+      setError('No valid data found. Please check your format.');
+      return;
+    }
+
+    const validation = validateBulkImportData(parsed.items);
+    if (validation.errors.length > 0) {
+      setError(`Validation errors:\n${validation.errors.join('\n')}\n\nPlease fix these errors before importing.`);
+      return;
+    }
+
+    // Prepare confirmation data summary
+    const employeeMap = new Map(employees.map(emp => [emp.name.toLowerCase(), emp]));
+    const epicMap = new Map(epics.map(epic => [epic.name.toLowerCase(), epic]));
+    
+    const epicGroups = new Map();
+    for (const item of parsed.items) {
+      if (!epicGroups.has(item.epicName)) {
+        epicGroups.set(item.epicName, []);
+      }
+      epicGroups.get(item.epicName).push(item);
+    }
+
+    const summary = {
+      totalEpics: epicGroups.size,
+      newEpics: 0,
+      existingEpics: [],
+      totalStories: parsed.items.length,
+      storiesWithDefaults: [],
+      storiesWithAssignee: 0,
+      storiesWithEstimation: 0,
+    };
+
+    for (const [epicName, items] of epicGroups.entries()) {
+      const epicNameLower = epicName.toLowerCase();
+      if (epicMap.has(epicNameLower)) {
+        summary.existingEpics.push(epicName);
+      } else {
+        summary.newEpics++;
+      }
+
+      for (const item of items) {
+        if (!item.storyPriority || item.storyPriority.trim() === '') {
+          summary.storiesWithDefaults.push(item.storyName);
+        }
+        if (item.assignee && item.assignee.trim() !== '') {
+          const assigneeLower = item.assignee.toLowerCase();
+          if (employeeMap.has(assigneeLower)) {
+            summary.storiesWithAssignee++;
+          }
+        }
+        if (item.estimation && item.estimation.trim() !== '') {
+          const est = parseFloat(item.estimation);
+          if (!isNaN(est) && est > 0) {
+            summary.storiesWithEstimation++;
+          }
+        }
+      }
+    }
+
+    setBulkImportConfirmData(summary);
+    setBulkImportConfirmOpen(true);
+  };
+
+  const handleBulkImportConfirm = async () => {
+    setBulkImportConfirmOpen(false);
+    setProcessingBulkImport(true);
+    setBulkImportOpen(false);
+    setError(null);
+
+    try {
+      const parsed = parseBulkImportData(bulkImportText);
+      if (parsed.error) {
+        setBulkImportResults({
+          success: false,
+          error: parsed.error,
+          created: 0,
+          errors: [],
+          warnings: [],
+        });
+        setBulkImportResultsOpen(true);
+        setProcessingBulkImport(false);
+        return;
+      }
+
+      const validation = validateBulkImportData(parsed.items);
+      if (validation.errors.length > 0) {
+        setBulkImportResults({
+          success: false,
+          error: 'Validation failed',
+          created: 0,
+          errors: validation.errors,
+          warnings: validation.warnings,
+        });
+        setBulkImportResultsOpen(true);
+        setProcessingBulkImport(false);
+        return;
+      }
+
+      // Create epics and stories
+      const employeeMap = new Map(employees.map(emp => [emp.name.toLowerCase(), emp]));
+      const epicMap = new Map(epics.map(epic => [epic.name.toLowerCase(), epic]));
+      const createdEpics = new Map();
+      const createdStories = [];
+      const errors = [];
+      const warnings = validation.warnings;
+      const existingEpics = [];
+
+      // Group items by epic
+      const epicGroups = new Map();
+      for (const item of parsed.items) {
+        if (!epicGroups.has(item.epicName)) {
+          epicGroups.set(item.epicName, []);
+        }
+        epicGroups.get(item.epicName).push(item);
+      }
+
+      // Create or find epics
+      for (const [epicName, items] of epicGroups.entries()) {
+        const epicNameLower = epicName.toLowerCase();
+        let epicId = null;
+
+        if (epicMap.has(epicNameLower)) {
+          epicId = epicMap.get(epicNameLower).id;
+          existingEpics.push(epicName);
+        } else {
+          try {
+            const firstItem = items[0];
+            const priority = parseInt(firstItem.epicPriority);
+            if (isNaN(priority) || !Number.isInteger(parseFloat(firstItem.epicPriority)) || priority < 1) {
+              errors.push(`Epic "${epicName}": Invalid priority value`);
+              continue;
+            }
+            const epicData = {
+              name: epicName,
+              priority: priority,
+              status: 'planned',
+            };
+            const response = await epicsAPI.create(epicData);
+            epicId = response.data.id;
+            createdEpics.set(epicName, epicId);
+          } catch (error) {
+            errors.push(`Failed to create epic "${epicName}": ${error.response?.data?.error || error.message}`);
+            continue;
+          }
+        }
+
+        // Create stories for this epic
+        for (const item of items) {
+          try {
+            const storyPriority = item.storyPriority ? parseInt(item.storyPriority) : 1;
+            const estimatedHours = item.estimation ? parseFloat(item.estimation) : null;
+            const assigneeName = item.assignee ? item.assignee.trim() : null;
+            let assigneeId = null;
+            let assigneeLocked = false;
+
+            if (assigneeName) {
+              const assigneeLower = assigneeName.toLowerCase();
+              const employee = employeeMap.get(assigneeLower);
+              if (employee) {
+                assigneeId = employee.id;
+                assigneeLocked = true;
+              }
+            }
+
+            // Status should be 'planned' only if story has estimation
+            // Without estimation, auto-assign cannot allocate days, so it can't be planned
+            const status = estimatedHours ? 'planned' : 'backlog';
+
+            const storyData = {
+              epicId: epicId,
+              name: item.storyName,
+              priority: storyPriority,
+              status: status,
+              estimatedHours: estimatedHours,
+              assigneeId: assigneeId,
+              assigneeLocked: assigneeLocked,
+            };
+
+            await storiesAPI.create(storyData);
+            createdStories.push(item.storyName);
+          } catch (error) {
+            errors.push(`Row ${item.rowNumber}: Failed to create story "${item.storyName}": ${error.response?.data?.error || error.message}`);
+          }
+        }
+      }
+
+      setBulkImportResults({
+        success: true,
+        created: createdStories.length,
+        createdEpics: createdEpics.size,
+        existingEpics: existingEpics,
+        errors: errors,
+        warnings: warnings,
+      });
+      setBulkImportResultsOpen(true);
+      setBulkImportText('');
+      fetchData();
+    } catch (error) {
+      setBulkImportResults({
+        success: false,
+        error: error.message || 'Failed to process bulk import',
+        created: 0,
+        errors: [],
+        warnings: [],
+      });
+      setBulkImportResultsOpen(true);
+    } finally {
+      setProcessingBulkImport(false);
     }
   };
 
@@ -1227,6 +1586,22 @@ function EpicsStoriesPage() {
             <ToggleButton value="stories">Stories Only</ToggleButton>
             <ToggleButton value="combined">Combined View</ToggleButton>
           </ToggleButtonGroup>
+          <Button 
+            variant="outlined" 
+            size="small"
+            startIcon={<AddIcon />} 
+            onClick={() => handleOpenEpicDialog()}
+          >
+            Add Epic
+          </Button>
+          <Button 
+            variant="contained" 
+            size="small"
+            startIcon={<AddIcon />} 
+            onClick={() => handleOpen()}
+          >
+            Add Story
+          </Button>
         </Box>
         <Box display="flex" gap={2} alignItems="center" flexWrap="wrap">
           <FormControl sx={{ minWidth: 200 }} size="small">
@@ -1286,17 +1661,12 @@ function EpicsStoriesPage() {
           >
             Export Excel
           </Button>
-          {viewMode === 'combined' && (
-            <Button 
-              variant="outlined" 
-              startIcon={<AddIcon />} 
-              onClick={() => handleOpenEpicDialog()}
-            >
-              Add Epic
-            </Button>
-          )}
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpen()}>
-            Add Story
+          <Button 
+            variant="outlined" 
+            startIcon={<UploadFileIcon />} 
+            onClick={() => setBulkImportOpen(true)}
+          >
+            Bulk Import
           </Button>
         </Box>
       </Box>
@@ -2106,6 +2476,245 @@ function EpicsStoriesPage() {
             Replan All
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Bulk Import Dialog */}
+      <Dialog open={bulkImportOpen} onClose={() => setBulkImportOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle>Bulk Import Epics & Stories</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              <Typography variant="body2" fontWeight={600} gutterBottom>
+                Instructions:
+              </Typography>
+              <Typography variant="body2" component="div">
+                <ul style={{ margin: 0, paddingLeft: 20 }}>
+                  <li>Copy data from Excel (including header row)</li>
+                  <li>Paste into the text area below</li>
+                  <li>Required columns: <strong>Epic</strong>, <strong>Epic priority</strong>, <strong>Story</strong></li>
+                  <li>Optional columns: <strong>Story priority</strong>, <strong>Estimation</strong>, <strong>Assignee</strong></li>
+                  <li>If Epic column is blank, story belongs to previous row's epic</li>
+                  <li><strong>Epic priority is mandatory</strong> and must be a positive integer (e.g., 1, 2, 10, 100)</li>
+                  <li>Story priority defaults to 1 if not provided or invalid</li>
+                  <li>If assignee exists, it will be locked automatically</li>
+                  <li>Stories with estimation will be set to "planned" status (ready for auto-assignment)</li>
+                  <li>Rows without mandatory fields will be skipped</li>
+                </ul>
+              </Typography>
+            </Alert>
+            
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <Typography variant="body2" fontWeight={600} gutterBottom>
+                Sample Format:
+              </Typography>
+              <Box component="pre" sx={{ 
+                fontSize: '0.75rem', 
+                backgroundColor: 'grey.100', 
+                p: 1, 
+                borderRadius: 1,
+                overflow: 'auto',
+                mb: 0,
+              }}>
+{`Epic	Epic priority	Story	Story priority	Estimation	Assignee
+Epics1 name	1	Story 1 name		20	Jammy
+		Story 2 name		24	
+		Stafsdfasdme		40	
+Epicasdfads	2	fasdfa			
+		fhafhgafga	2	20	`}
+              </Box>
+            </Alert>
+
+            <TextField
+              fullWidth
+              multiline
+              rows={12}
+              label="Paste Excel Data Here"
+              value={bulkImportText}
+              onChange={(e) => setBulkImportText(e.target.value)}
+              placeholder="Epic	Epic priority	Story	Story priority	Estimation	Assignee&#10;Epic 1	1	Story 1		20	John"
+              sx={{ mt: 2 }}
+            />
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => { setBulkImportOpen(false); setBulkImportText(''); }}>Cancel</Button>
+          <Button 
+            onClick={handleBulkImportPaste} 
+            variant="contained" 
+            disabled={!bulkImportText.trim()}
+          >
+            Process & Upload
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Import Confirmation Dialog */}
+      <Dialog open={bulkImportConfirmOpen} onClose={() => setBulkImportConfirmOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Confirm Bulk Import</DialogTitle>
+        <DialogContent>
+          {bulkImportConfirmData && (
+            <Box>
+              <Typography variant="body1" fontWeight={600} gutterBottom>
+                Import Summary:
+              </Typography>
+              <Box component="ul" sx={{ margin: 0, paddingLeft: 3, mb: 2 }}>
+                <li>
+                  <Typography variant="body2">
+                    <strong>{bulkImportConfirmData.totalEpics}</strong> epic(s) 
+                    ({bulkImportConfirmData.newEpics} new, {bulkImportConfirmData.existingEpics.length} existing)
+                  </Typography>
+                </li>
+                <li>
+                  <Typography variant="body2">
+                    <strong>{bulkImportConfirmData.totalStories}</strong> story/stories
+                  </Typography>
+                </li>
+                {bulkImportConfirmData.storiesWithDefaults.length > 0 && (
+                  <li>
+                    <Typography variant="body2" color="warning.main">
+                      <strong>{bulkImportConfirmData.storiesWithDefaults.length}</strong> story/stories will use default priority (1)
+                    </Typography>
+                  </li>
+                )}
+                {bulkImportConfirmData.storiesWithAssignee > 0 && (
+                  <li>
+                    <Typography variant="body2">
+                      <strong>{bulkImportConfirmData.storiesWithAssignee}</strong> story/stories with assignee (will be locked)
+                    </Typography>
+                  </li>
+                )}
+                {bulkImportConfirmData.storiesWithEstimation > 0 && (
+                  <li>
+                    <Typography variant="body2">
+                      <strong>{bulkImportConfirmData.storiesWithEstimation}</strong> story/stories with estimation (will be set to "planned")
+                    </Typography>
+                  </li>
+                )}
+              </Box>
+              {bulkImportConfirmData.existingEpics.length > 0 && (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  <Typography variant="body2" fontWeight={600} gutterBottom>
+                    Existing Epics (stories will be added to these):
+                  </Typography>
+                  <Typography variant="body2">
+                    {bulkImportConfirmData.existingEpics.join(', ')}
+                  </Typography>
+                </Alert>
+              )}
+              {bulkImportConfirmData.storiesWithDefaults.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  <Typography variant="body2" fontWeight={600} gutterBottom>
+                    Stories with default priority (1):
+                  </Typography>
+                  <Typography variant="body2" sx={{ maxHeight: 100, overflow: 'auto' }}>
+                    {bulkImportConfirmData.storiesWithDefaults.slice(0, 10).join(', ')}
+                    {bulkImportConfirmData.storiesWithDefaults.length > 10 && ` ... and ${bulkImportConfirmData.storiesWithDefaults.length - 10} more`}
+                  </Typography>
+                </Alert>
+              )}
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                Are you sure you want to proceed with the import?
+              </Typography>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkImportConfirmOpen(false)}>Cancel</Button>
+          <Button onClick={handleBulkImportConfirm} variant="contained" color="primary">
+            Confirm & Import
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Import Results Dialog */}
+      <Dialog open={bulkImportResultsOpen} onClose={() => setBulkImportResultsOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle>
+          {bulkImportResults?.success ? 'Import Successful' : 'Import Completed with Issues'}
+        </DialogTitle>
+        <DialogContent>
+          {bulkImportResults && (
+            <Box>
+              {bulkImportResults.success ? (
+                <Alert severity="success" sx={{ mb: 2 }}>
+                  <Typography variant="body1" fontWeight={600}>
+                    Successfully created {bulkImportResults.created} stories
+                    {bulkImportResults.createdEpics > 0 && ` and ${bulkImportResults.createdEpics} epics`}
+                  </Typography>
+                </Alert>
+              ) : (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  <Typography variant="body1" fontWeight={600}>
+                    {bulkImportResults.error || 'Import failed'}
+                  </Typography>
+                </Alert>
+              )}
+
+              {bulkImportResults.existingEpics && bulkImportResults.existingEpics.length > 0 && (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  <Typography variant="body2" fontWeight={600} gutterBottom>
+                    Existing Epics (stories added to these):
+                  </Typography>
+                  <Typography variant="body2">
+                    {bulkImportResults.existingEpics.join(', ')}
+                  </Typography>
+                </Alert>
+              )}
+
+              {bulkImportResults.warnings && bulkImportResults.warnings.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  <Typography variant="body2" fontWeight={600} gutterBottom>
+                    Warnings:
+                  </Typography>
+                  <Box component="ul" sx={{ margin: 0, paddingLeft: 3 }}>
+                    {bulkImportResults.warnings.map((warning, idx) => (
+                      <li key={idx}>
+                        <Typography variant="body2">{warning}</Typography>
+                      </li>
+                    ))}
+                  </Box>
+                </Alert>
+              )}
+
+              {bulkImportResults.errors && bulkImportResults.errors.length > 0 && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                  <Typography variant="body2" fontWeight={600} gutterBottom>
+                    Errors:
+                  </Typography>
+                  <Box component="ul" sx={{ margin: 0, paddingLeft: 3 }}>
+                    {bulkImportResults.errors.map((error, idx) => (
+                      <li key={idx}>
+                        <Typography variant="body2">{error}</Typography>
+                      </li>
+                    ))}
+                  </Box>
+                </Alert>
+              )}
+
+              {bulkImportResults.success && bulkImportResults.created > 0 && (
+                <Alert severity="info">
+                  <Typography variant="body2">
+                    Default priority (1) was assigned to stories without priority specified.
+                  </Typography>
+                </Alert>
+              )}
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkImportResultsOpen(false)} variant="contained">
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Processing Dialog */}
+      <Dialog open={processingBulkImport} disableEscapeKeyDown>
+        <DialogContent>
+          <Box display="flex" alignItems="center" gap={2}>
+            <CircularProgress size={24} />
+            <Typography>Processing bulk import...</Typography>
+          </Box>
+        </DialogContent>
       </Dialog>
     </Box>
   );
