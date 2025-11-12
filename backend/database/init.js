@@ -226,6 +226,16 @@ function initDatabase() {
                 }
               });
             }
+            
+            if (!columnNames.includes('iterationLocked')) {
+              database.run(`ALTER TABLE stories ADD COLUMN iterationLocked INTEGER DEFAULT 0`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding iterationLocked column:', alterErr);
+                } else {
+                  console.log('Successfully added iterationLocked column to stories table');
+                }
+              });
+            }
           }
         });
       }

@@ -60,7 +60,7 @@ router.get('/:id', (req, res) => {
 // Create story
 router.post('/', (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, plannedStartDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate } = req.body;
   
   if (!name) {
     res.status(400).json({ error: 'Missing required fields' });
@@ -115,10 +115,10 @@ router.post('/', (req, res) => {
       const id = uuidv4();
       
       db.run(
-        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, plannedStartDate) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, epicId || null, name, description || null, storyPoints || null, priority || 3, status || 'backlog', 
-         assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, plannedStartDate || null],
+         assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, iterationLocked ? 1 : 0, plannedStartDate || null],
         function(err) {
           if (err) {
             res.status(500).json({ error: err.message });
@@ -142,7 +142,7 @@ router.post('/', (req, res) => {
 // Update story
 router.put('/:id', async (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate } = req.body;
   
   // Get old story to check if priority changed
   db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], async (err, oldStory) => {
@@ -185,7 +185,7 @@ router.put('/:id', async (req, res) => {
     if (status === 'backlog') {
       // Backlog stories should not have assignments
       // BUT: If story is locked, preserve assignments to respect the lock
-      if (!oldStory.assigneeLocked) {
+      if (!oldStory.assigneeLocked && !oldStory.iterationLocked) {
         finalAssigneeId = null;
         finalIterationId = null;
         finalStartDate = null;
@@ -195,24 +195,41 @@ router.put('/:id', async (req, res) => {
         finalSpansIterations = 0;
         finalEndIterationNumber = null;
       } else {
-        // Story is locked - preserve existing assignments even when moving to backlog
-        if (finalAssigneeId === undefined || finalAssigneeId === null) {
-          finalAssigneeId = oldStory.assigneeId;
+        // Story has locks - preserve existing assignments even when moving to backlog
+        if (oldStory.assigneeLocked) {
+          if (finalAssigneeId === undefined || finalAssigneeId === null) {
+            finalAssigneeId = oldStory.assigneeId;
+          }
+          if (finalStartDate === undefined || finalStartDate === null) {
+            finalStartDate = oldStory.startDate;
+          }
+          if (finalStartDay === undefined || finalStartDay === null) {
+            finalStartDay = oldStory.startDay;
+          }
+        } else {
+          // Assignee not locked, clear it
+          finalAssigneeId = null;
+          finalStartDate = null;
+          finalStartDay = null;
         }
-        if (finalIterationId === undefined || finalIterationId === null) {
-          finalIterationId = oldStory.iterationId;
-        }
-        if (finalStartDate === undefined || finalStartDate === null) {
-          finalStartDate = oldStory.startDate;
-        }
-        if (finalEndDate === undefined || finalEndDate === null) {
-          finalEndDate = oldStory.endDate;
-        }
-        if (finalStartDay === undefined || finalStartDay === null) {
-          finalStartDay = oldStory.startDay;
-        }
-        if (finalEndDay === undefined || finalEndDay === null) {
-          finalEndDay = oldStory.endDay;
+        
+        if (oldStory.iterationLocked) {
+          if (finalIterationId === undefined || finalIterationId === null) {
+            finalIterationId = oldStory.iterationId;
+          }
+          if (finalEndDate === undefined || finalEndDate === null) {
+            finalEndDate = oldStory.endDate;
+          }
+          if (finalEndDay === undefined || finalEndDay === null) {
+            finalEndDay = oldStory.endDay;
+          }
+        } else {
+          // Iteration not locked, clear it
+          finalIterationId = null;
+          finalEndDate = null;
+          finalEndDay = null;
+          finalSpansIterations = 0;
+          finalEndIterationNumber = null;
         }
       }
     } else if (status === 'completed') {
@@ -347,16 +364,30 @@ router.put('/:id', async (req, res) => {
       }
     }
 
+    // Respect locked fields - don't allow changes if locked
+    const finalAssigneeLocked = assigneeLocked !== undefined ? (assigneeLocked ? 1 : 0) : (oldStory.assigneeLocked || 0);
+    const finalIterationLocked = iterationLocked !== undefined ? (iterationLocked ? 1 : 0) : (oldStory.iterationLocked || 0);
+    
+    // If assignee is locked, preserve existing assignee
+    if (oldStory.assigneeLocked && finalAssigneeId !== oldStory.assigneeId) {
+      finalAssigneeId = oldStory.assigneeId;
+    }
+    
+    // If iteration is locked, preserve existing iteration
+    if (oldStory.iterationLocked && finalIterationId !== oldStory.iterationId) {
+      finalIterationId = oldStory.iterationId;
+    }
+    
     db.run(
       `UPDATE stories 
        SET epicId = ?, name = ?, description = ?, storyPoints = ?, priority = ?, status = ?, 
-           assigneeId = ?, iterationId = ?, taskType = ?, estimatedHours = ?, assigneeLocked = ?, 
+           assigneeId = ?, iterationId = ?, taskType = ?, estimatedHours = ?, assigneeLocked = ?, iterationLocked = ?, 
            startDate = ?, endDate = ?, startDay = ?, endDay = ?, 
            spansIterations = ?, endIterationNumber = ?, plannedStartDate = ?, updatedAt = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         epicId, name, description, storyPoints, priority, status, finalAssigneeId, finalIterationId, 
-        taskType, estimatedHours, assigneeLocked ? 1 : 0, finalStartDate || null, finalEndDate || null, 
+        taskType, estimatedHours, finalAssigneeLocked, finalIterationLocked, finalStartDate || null, finalEndDate || null, 
         finalStartDay || null, finalEndDay || null, 
         finalSpansIterations !== null ? finalSpansIterations : (oldStory.spansIterations || 0),
         finalEndIterationNumber !== null ? finalEndIterationNumber : (oldStory.endIterationNumber || null),

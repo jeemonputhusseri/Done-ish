@@ -159,6 +159,7 @@ function EpicsStoriesPage() {
         taskType: story.taskType,
         estimatedHours: story.estimatedHours || '',
         assigneeLocked: story.assigneeLocked || false,
+        iterationLocked: story.iterationLocked || false,
       });
       // Load dependencies
       await loadDependencies(story.id);
@@ -199,10 +200,15 @@ function EpicsStoriesPage() {
         iterationId: formData.iterationId || null,
         estimatedHours: formData.estimatedHours ? parseFloat(formData.estimatedHours) : null,
         assigneeLocked: formData.assigneeLocked || false,
+        iterationLocked: formData.iterationLocked || false,
       };
       
       if (editing) {
-        await storiesAPI.update(editing.id, { ...data, assigneeLocked: editing.assigneeLocked || false });
+        await storiesAPI.update(editing.id, { 
+          ...data, 
+          assigneeLocked: editing.assigneeLocked || false,
+          iterationLocked: editing.iterationLocked || false,
+        });
       } else {
         await storiesAPI.create(data);
       }
@@ -224,7 +230,7 @@ function EpicsStoriesPage() {
     }
   };
 
-  const handleToggleLock = async (story) => {
+  const handleToggleAssigneeLock = async (story) => {
     try {
       const newLockedState = !story.assigneeLocked;
       await storiesAPI.update(story.id, {
@@ -233,7 +239,34 @@ function EpicsStoriesPage() {
       });
       fetchData();
     } catch (error) {
-      setError('Failed to toggle lock');
+      setError('Failed to toggle assignee lock');
+    }
+  };
+
+  const handleToggleIterationLock = async (story) => {
+    try {
+      const newLockedState = !story.iterationLocked;
+      await storiesAPI.update(story.id, {
+        ...story,
+        iterationLocked: newLockedState,
+      });
+      fetchData();
+    } catch (error) {
+      setError('Failed to toggle iteration lock');
+    }
+  };
+
+  const handleToggleBothLocks = async (story) => {
+    try {
+      const bothLocked = story.assigneeLocked && story.iterationLocked;
+      await storiesAPI.update(story.id, {
+        ...story,
+        assigneeLocked: !bothLocked,
+        iterationLocked: !bothLocked,
+      });
+      fetchData();
+    } catch (error) {
+      setError('Failed to toggle locks');
     }
   };
 
@@ -285,8 +318,8 @@ function EpicsStoriesPage() {
       return;
     }
 
-    if (story.assigneeLocked) {
-      setError('Cannot auto-plan story with locked assignee');
+    if (story.assigneeLocked && story.iterationLocked) {
+      setError('Cannot auto-plan story with both assignee and iteration locked');
       return;
     }
 
@@ -638,6 +671,7 @@ function EpicsStoriesPage() {
         'Year Week': getYearWeekNumber(story.startDate, story.endDate),
         'Days': daysText,
         'Assignee Locked': story.assigneeLocked ? 'Yes' : 'No',
+        'Iteration Locked': story.iterationLocked ? 'Yes' : 'No',
       };
     });
 
@@ -1021,10 +1055,46 @@ function EpicsStoriesPage() {
             } 
           />
         </TableCell>
-        <TableCell>{assignee?.name || '-'}</TableCell>
-        <TableCell>{formatIterationWithWeek(story, iteration)}</TableCell>
-        <TableCell>{getYearWeekNumber(story.startDate, story.endDate)}</TableCell>
         <TableCell>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <span>{assignee?.name || '-'}</span>
+            {assignee && (
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleAssigneeLock(story);
+                }}
+                sx={{ p: 0.25, minWidth: 'auto', width: '20px', height: '20px' }}
+                color={story.assigneeLocked ? 'primary' : 'default'}
+                title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+              >
+                {story.assigneeLocked ? <LockIcon sx={{ fontSize: '14px' }} /> : <LockOpenIcon sx={{ fontSize: '14px' }} />}
+              </IconButton>
+            )}
+          </Box>
+        </TableCell>
+        <TableCell>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <span>{formatIterationWithWeek(story, iteration)}</span>
+            {iteration && (
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleIterationLock(story);
+                }}
+                sx={{ p: 0.25, minWidth: 'auto', width: '20px', height: '20px' }}
+                color={story.iterationLocked ? 'primary' : 'default'}
+                title={story.iterationLocked ? 'Iteration is locked' : 'Click to lock iteration'}
+              >
+                {story.iterationLocked ? <LockIcon sx={{ fontSize: '14px' }} /> : <LockOpenIcon sx={{ fontSize: '14px' }} />}
+              </IconButton>
+            )}
+          </Box>
+        </TableCell>
+        <TableCell>{getYearWeekNumber(story.startDate, story.endDate)}</TableCell>
+        <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: '200px' }}>
           {story.startDay && story.endDay && story.startDate && story.endDate ? (
             story.spansIterations && story.endIterationNumber && iteration ? (
               `ITR${iteration.iterationNumber} D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
@@ -1039,21 +1109,21 @@ function EpicsStoriesPage() {
           <Box sx={{ display: 'flex', flexWrap: 'nowrap', gap: 0.5, justifyContent: 'flex-end' }}>
             <IconButton
               size="small"
-              onClick={() => handleToggleLock(story)}
-              color={story.assigneeLocked ? 'primary' : 'default'}
-              title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+              onClick={() => handleToggleBothLocks(story)}
+              color={(story.assigneeLocked && story.iterationLocked) ? 'primary' : 'default'}
+              title={(story.assigneeLocked && story.iterationLocked) ? 'Both assignee and iteration are locked' : 'Click to lock both assignee and iteration'}
             >
-              {story.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+              {(story.assigneeLocked && story.iterationLocked) ? <LockIcon /> : <LockOpenIcon />}
             </IconButton>
             <IconButton
               size="small"
               onClick={() => handleAutoPlan(story)}
-              disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || story.assigneeLocked}
+              disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || (story.assigneeLocked && story.iterationLocked)}
               title={
                 story.status === 'backlog' || story.status === 'completed'
                   ? 'Cannot auto-plan story in this status'
-                  : story.assigneeLocked
-                  ? 'Cannot auto-plan story with locked assignee'
+                  : (story.assigneeLocked && story.iterationLocked)
+                  ? 'Cannot auto-plan story with both assignee and iteration locked'
                   : 'Auto-plan this story (respects existing assignee and iteration)'
               }
               color="primary"
@@ -1381,10 +1451,46 @@ function EpicsStoriesPage() {
                                             } 
                                           />
                                         </TableCell>
-                                        <TableCell>{assignee?.name || '-'}</TableCell>
-                                        <TableCell>{formatIterationWithWeek(story, iteration)}</TableCell>
-                                        <TableCell>{getYearWeekNumber(story.startDate, story.endDate)}</TableCell>
                                         <TableCell>
+                                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                            <span>{assignee?.name || '-'}</span>
+                                            {assignee && (
+                                              <IconButton
+                                                size="small"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleToggleAssigneeLock(story);
+                                                }}
+                                                sx={{ p: 0.25, minWidth: 'auto', width: '20px', height: '20px' }}
+                                                color={story.assigneeLocked ? 'primary' : 'default'}
+                                                title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+                                              >
+                                                {story.assigneeLocked ? <LockIcon sx={{ fontSize: '14px' }} /> : <LockOpenIcon sx={{ fontSize: '14px' }} />}
+                                              </IconButton>
+                                            )}
+                                          </Box>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                            <span>{formatIterationWithWeek(story, iteration)}</span>
+                                            {iteration && (
+                                              <IconButton
+                                                size="small"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleToggleIterationLock(story);
+                                                }}
+                                                sx={{ p: 0.25, minWidth: 'auto', width: '20px', height: '20px' }}
+                                                color={story.iterationLocked ? 'primary' : 'default'}
+                                                title={story.iterationLocked ? 'Iteration is locked' : 'Click to lock iteration'}
+                                              >
+                                                {story.iterationLocked ? <LockIcon sx={{ fontSize: '14px' }} /> : <LockOpenIcon sx={{ fontSize: '14px' }} />}
+                                              </IconButton>
+                                            )}
+                                          </Box>
+                                        </TableCell>
+                                        <TableCell>{getYearWeekNumber(story.startDate, story.endDate)}</TableCell>
+                                        <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: '200px' }}>
                                           {story.startDay && story.endDay && story.startDate && story.endDate ? (
                                             story.spansIterations && story.endIterationNumber && iteration ? (
                                               `ITR${iteration.iterationNumber} D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
@@ -1399,21 +1505,32 @@ function EpicsStoriesPage() {
                                           <Box sx={{ display: 'flex', flexWrap: 'nowrap', gap: 0.5, justifyContent: 'flex-end' }}>
                                             <IconButton
                                               size="small"
-                                              onClick={() => handleToggleLock(story)}
-                                              color={story.assigneeLocked ? 'primary' : 'default'}
-                                              title={story.assigneeLocked ? 'Assignee is locked' : 'Click to lock assignee'}
+                                              onClick={() => {
+                                                const bothLocked = story.assigneeLocked && story.iterationLocked;
+                                                if (bothLocked) {
+                                                  // Unlock both
+                                                  handleToggleAssigneeLock(story);
+                                                  setTimeout(() => handleToggleIterationLock(story), 100);
+                                                } else {
+                                                  // Lock both
+                                                  if (!story.assigneeLocked) handleToggleAssigneeLock(story);
+                                                  if (!story.iterationLocked) handleToggleIterationLock(story);
+                                                }
+                                              }}
+                                              color={(story.assigneeLocked && story.iterationLocked) ? 'primary' : 'default'}
+                                              title={(story.assigneeLocked && story.iterationLocked) ? 'Both assignee and iteration are locked' : 'Click to lock both assignee and iteration'}
                                             >
-                                              {story.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+                                              {(story.assigneeLocked && story.iterationLocked) ? <LockIcon /> : <LockOpenIcon />}
                                             </IconButton>
                                             <IconButton
                                               size="small"
                                               onClick={() => handleAutoPlan(story)}
-                                              disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || story.assigneeLocked}
+                                              disabled={autoPlanningStoryId === story.id || story.status === 'backlog' || story.status === 'completed' || (story.assigneeLocked && story.iterationLocked)}
                                               title={
                                                 story.status === 'backlog' || story.status === 'completed'
                                                   ? 'Cannot auto-plan story in this status'
-                                                  : story.assigneeLocked
-                                                  ? 'Cannot auto-plan story with locked assignee'
+                                                  : (story.assigneeLocked && story.iterationLocked)
+                                                  ? 'Cannot auto-plan story with both assignee and iteration locked'
                                                   : 'Auto-plan this story (respects existing assignee and iteration)'
                                               }
                                               color="primary"
@@ -1566,26 +1683,48 @@ function EpicsStoriesPage() {
               onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value })}
               margin="normal"
             />
-            {editing && editing.assigneeId && (
+            {editing && (editing.assigneeId || editing.iterationId) && (
               <Box sx={{ mt: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
-                <Box display="flex" alignItems="center" gap={1}>
-                  <IconButton
-                    size="small"
-                    onClick={() => {
-                      const newLocked = !editing.assigneeLocked;
-                      setEditing({ ...editing, assigneeLocked: newLocked });
-                      handleToggleLock({ ...editing, assigneeLocked: newLocked });
-                    }}
-                    color={editing.assigneeLocked ? 'primary' : 'default'}
-                  >
-                    {editing.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
-                  </IconButton>
-                  <Typography variant="body2">
-                    {editing.assigneeLocked 
-                      ? 'Assignee is locked - auto-assign will not change this assignment'
-                      : 'Click to lock assignee - prevents auto-assign from changing this assignment'}
-                  </Typography>
-                </Box>
+                {editing.assigneeId && (
+                  <Box display="flex" alignItems="center" gap={1} mb={editing.iterationId ? 2 : 0}>
+                    <IconButton
+                      size="small"
+                      onClick={() => {
+                        const newLocked = !editing.assigneeLocked;
+                        setEditing({ ...editing, assigneeLocked: newLocked });
+                        handleToggleAssigneeLock({ ...editing, assigneeLocked: newLocked });
+                      }}
+                      color={editing.assigneeLocked ? 'primary' : 'default'}
+                    >
+                      {editing.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
+                    </IconButton>
+                    <Typography variant="body2">
+                      {editing.assigneeLocked 
+                        ? 'Assignee is locked - auto-assign will not change this assignment'
+                        : 'Click to lock assignee - prevents auto-assign from changing this assignment'}
+                    </Typography>
+                  </Box>
+                )}
+                {editing.iterationId && (
+                  <Box display="flex" alignItems="center" gap={1}>
+                    <IconButton
+                      size="small"
+                      onClick={() => {
+                        const newLocked = !editing.iterationLocked;
+                        setEditing({ ...editing, iterationLocked: newLocked });
+                        handleToggleIterationLock({ ...editing, iterationLocked: newLocked });
+                      }}
+                      color={editing.iterationLocked ? 'primary' : 'default'}
+                    >
+                      {editing.iterationLocked ? <LockIcon /> : <LockOpenIcon />}
+                    </IconButton>
+                    <Typography variant="body2">
+                      {editing.iterationLocked 
+                        ? 'Iteration is locked - auto-assign will not change this assignment'
+                        : 'Click to lock iteration - prevents auto-assign from changing this assignment'}
+                    </Typography>
+                  </Box>
+                )}
               </Box>
             )}
             

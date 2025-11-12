@@ -31,7 +31,7 @@ router.post('/stories', async (req, res) => {
     const params = [];
     
     if (ignoreLocked) {
-      query += " AND (s.assigneeLocked = 0 OR s.assigneeLocked IS NULL)";
+      query += " AND (s.assigneeLocked = 0 OR s.assigneeLocked IS NULL) AND (s.iterationLocked = 0 OR s.iterationLocked IS NULL)";
     }
     
     // Exclude already fully planned stories (have assignee, iterationId, startDay, endDay)
@@ -512,9 +512,9 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       continue;
     }
     
-    // IMPORTANT: Skip if locked - Locked stories should NEVER be reassigned or cleared
-    if (story.assigneeLocked) {
-      console.log(`  🔒 Skipping "${story.name}" - assignee is locked (preserving assignment)`);
+    // IMPORTANT: Skip if both are locked - Fully locked stories should NEVER be reassigned
+    if (story.assigneeLocked && story.iterationLocked) {
+      console.log(`  🔒 Skipping "${story.name}" - both assignee and iteration are locked (preserving assignment)`);
       continue;
     }
     
@@ -523,6 +523,18 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         story.iterationId && story.startDay != null && story.endDay != null) {
       console.log(`  ✓ Skipping "${story.name}" - already fully planned`);
       continue;
+    }
+    
+    // Determine preselected assignee and iteration
+    // If locked, must use the locked value; if not locked but has value, prefer it
+    const preselectedAssigneeId = story.assigneeLocked ? story.assigneeId : (story.assigneeId || null);
+    const preselectedIterationId = story.iterationLocked ? story.iterationId : (story.iterationId || null);
+    
+    if (preselectedAssigneeId) {
+      console.log(`  👤 "${story.name}" has preselected assignee: ${preselectedAssigneeId}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
+    }
+    if (preselectedIterationId) {
+      console.log(`  📅 "${story.name}" has preselected iteration: ${preselectedIterationId}${story.iterationLocked ? ' (LOCKED)' : ''}`);
     }
     
     // Skip if backlog or completed
@@ -665,9 +677,31 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     // Track if story was assigned
     let storyAssigned = false;
     
+    // Filter iterations based on preselected iteration
+    let iterationsToTry = iterations;
+    if (preselectedIterationId) {
+      iterationsToTry = iterations.filter(iter => iter.id === preselectedIterationId);
+      if (iterationsToTry.length === 0) {
+        console.log(`  ⚠️ Preselected iteration ${preselectedIterationId} not found in available iterations`);
+        continue; // Skip this story if preselected iteration is not available
+      }
+      console.log(`  📅 Using preselected iteration: ITR${iterationsToTry[0].iterationNumber}${story.iterationLocked ? ' (LOCKED)' : ''}`);
+    }
+    
+    // Filter employees based on preselected assignee
+    let employeesToTry = employees;
+    if (preselectedAssigneeId) {
+      employeesToTry = employees.filter(emp => emp.id === preselectedAssigneeId);
+      if (employeesToTry.length === 0) {
+        console.log(`  ⚠️ Preselected assignee ${preselectedAssigneeId} not found in available employees`);
+        continue; // Skip this story if preselected assignee is not available
+      }
+      console.log(`  👤 Using preselected assignee: ${employeesToTry[0].name}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
+    }
+    
     // Try to assign to iterations in order (ITR1, ITR2, ITR3, etc.)
     // This ensures earlier iterations are filled first
-    for (const iteration of iterations) {
+    for (const iteration of iterationsToTry) {
       console.log(`  Trying ITR${iteration.iterationNumber}...`);
       
       // Find best employee and available days
@@ -675,7 +709,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       let bestAssignment = null;
       let bestScore = -Infinity;
 
-      for (const employee of employees) {
+      for (const employee of employeesToTry) {
         try {
           // Get capacity for this iteration
           const capacity = await getCapacityForIteration(employee.id, iteration.id);
@@ -1051,9 +1085,9 @@ router.post('/story/:storyId', async (req, res) => {
           return;
         }
 
-        // IMPORTANT: Skip if locked - Locked stories should NEVER be reassigned
-        if (story.assigneeLocked) {
-          res.status(400).json({ error: 'Story assignee is locked and cannot be reassigned' });
+        // IMPORTANT: Skip if both are locked - Fully locked stories should NEVER be reassigned
+        if (story.assigneeLocked && story.iterationLocked) {
+          res.status(400).json({ error: 'Story assignee and iteration are locked and cannot be reassigned' });
           return;
         }
 
@@ -1594,17 +1628,42 @@ router.post('/clear-assignments', async (req, res) => {
     
     // IMPORTANT: Do NOT clear assignments for locked stories
     // Locked stories should maintain their assignments
+    // Clear assignee only if not locked, clear iteration only if not locked
     let query = `UPDATE stories 
-                 SET assigneeId = NULL, 
-                     iterationId = NULL, 
-                     startDay = NULL, 
-                     endDay = NULL, 
-                     startDate = NULL, 
-                     endDate = NULL,
-                     spansIterations = 0,
-                     endIterationNumber = NULL
+                 SET assigneeId = CASE 
+                     WHEN (assigneeLocked = 1) THEN assigneeId 
+                     ELSE NULL 
+                   END,
+                   iterationId = CASE 
+                     WHEN (iterationLocked = 1) THEN iterationId 
+                     ELSE NULL 
+                   END,
+                   startDay = CASE 
+                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDay 
+                     ELSE NULL 
+                   END,
+                   endDay = CASE 
+                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDay 
+                     ELSE NULL 
+                   END,
+                   startDate = CASE 
+                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDate 
+                     ELSE NULL 
+                   END,
+                   endDate = CASE 
+                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDate 
+                     ELSE NULL 
+                   END,
+                   spansIterations = CASE 
+                     WHEN (iterationLocked = 1) THEN spansIterations 
+                     ELSE 0 
+                   END,
+                   endIterationNumber = CASE 
+                     WHEN (iterationLocked = 1) THEN endIterationNumber 
+                     ELSE NULL 
+                   END
                  WHERE status != 'completed'
-                 AND (assigneeLocked = 0 OR assigneeLocked IS NULL)`;
+                 AND ((assigneeLocked = 0 OR assigneeLocked IS NULL) OR (iterationLocked = 0 OR iterationLocked IS NULL))`;
     const params = [];
     
     // If piId is provided, only clear assignments for that PI's stories
@@ -1622,9 +1681,9 @@ router.post('/clear-assignments', async (req, res) => {
         return;
       }
       
-      console.log(`Cleared assignments for ${this.changes} stories (locked stories were preserved)`);
+      console.log(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
       res.json({ 
-        message: `Successfully cleared assignments for ${this.changes} stories (locked stories were preserved)`,
+        message: `Successfully cleared assignments for ${this.changes} stories (locked fields were preserved)`,
         cleared: this.changes 
       });
     });
