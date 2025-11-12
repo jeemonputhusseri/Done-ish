@@ -82,6 +82,8 @@ function EpicsStoriesPage() {
   const [sortOrder, setSortOrder] = useState('asc');
   const [viewMode, setViewMode] = useState('stories'); // 'stories' or 'combined'
   const [expandedEpics, setExpandedEpics] = useState(new Set());
+  const [replanDialogOpen, setReplanDialogOpen] = useState(false);
+  const [pendingAutoAssign, setPendingAutoAssign] = useState(null);
   
   // Epic dialog state
   const [epicDialogOpen, setEpicDialogOpen] = useState(false);
@@ -350,7 +352,32 @@ function EpicsStoriesPage() {
     }
   };
 
-  const handleAutoAssign = async () => {
+  const checkForPlannedStories = () => {
+    // Check if there are any already planned stories in the selected PI/Iteration
+    const relevantStories = stories.filter(story => {
+      if (story.status === 'completed' || story.status === 'backlog') return false;
+      
+      // Check if story is fully planned (has assignee, iteration, and day info)
+      const isFullyPlanned = story.assigneeId && story.assigneeId !== '' && 
+                            story.iterationId && story.startDay != null && story.endDay != null;
+      
+      if (!isFullyPlanned) return false;
+      
+      // Check if story is in the selected PI/Iteration
+      if (selectedPI) {
+        const iteration = iterations.find(i => i.id === story.iterationId);
+        return iteration && iteration.piId === selectedPI;
+      } else if (selectedIteration) {
+        return story.iterationId === selectedIteration;
+      }
+      
+      return false;
+    });
+    
+    return relevantStories.length > 0;
+  };
+
+  const handleAutoAssign = async (replanAll = false) => {
     try {
       setError(null);
       setSuccessMessage(null);
@@ -360,7 +387,26 @@ function EpicsStoriesPage() {
         return;
       }
       
-      const response = await autoAssignAPI.assignStories(selectedPI || null, selectedIteration || null);
+      // Check if there are already planned stories
+      const hasPlannedStories = checkForPlannedStories();
+      
+      if (hasPlannedStories && !replanAll && pendingAutoAssign === null) {
+        // Show confirmation dialog
+        setPendingAutoAssign({ replanAll: false });
+        setReplanDialogOpen(true);
+        return;
+      }
+      
+      // Use the pending decision or the passed parameter
+      const shouldReplanAll = replanAll || (pendingAutoAssign?.replanAll || false);
+      setPendingAutoAssign(null);
+      
+      const response = await autoAssignAPI.assignStories(
+        selectedPI || null, 
+        selectedIteration || null, 
+        true, // ignoreLocked
+        shouldReplanAll // replanAll
+      );
       
       if (response.data.assignments.length > 0) {
         const assignmentsList = response.data.assignments.map(a => 
@@ -389,7 +435,18 @@ function EpicsStoriesPage() {
         setTimeout(() => setSuccessMessage(null), 8000);
       }
     } catch (error) {
-      setError(error.response?.data?.error || 'Failed to auto-assign stories');
+      console.error('Auto-assign error:', error?.message || error);
+      const errorMessage = error?.response?.data?.error || error?.message || 'Failed to auto-assign stories';
+      setError(errorMessage);
+    }
+  };
+
+  const handleReplanDialogClose = (replanAll) => {
+    setReplanDialogOpen(false);
+    if (replanAll !== null) {
+      handleAutoAssign(replanAll);
+    } else {
+      setPendingAutoAssign(null);
     }
   };
 
@@ -1209,7 +1266,7 @@ function EpicsStoriesPage() {
             variant="outlined"
             color="secondary"
             startIcon={<AutoAwesomeIcon />}
-            onClick={handleAutoAssign}
+            onClick={() => handleAutoAssign()}
             disabled={!selectedPI && !selectedIteration}
           >
             Auto-Assign {selectedPI ? `(PI)` : selectedIteration ? `(ITR${iterations.find(i => i.id === selectedIteration)?.iterationNumber || ''})` : ''}
@@ -2022,6 +2079,31 @@ function EpicsStoriesPage() {
           <Button onClick={() => setAddEpicDependencyOpen(false)}>Cancel</Button>
           <Button onClick={handleAddEpicDependency} variant="contained" disabled={!epicDependencyTarget}>
             Add
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Replan Confirmation Dialog */}
+      <Dialog open={replanDialogOpen} onClose={() => handleReplanDialogClose(null)}>
+        <DialogTitle>Some tasks are already planned</DialogTitle>
+        <DialogContent>
+          <Typography variant="body1" sx={{ mb: 2 }}>
+            There are already planned tasks in the selected {selectedPI ? 'PI' : 'Iteration'}. How would you like to proceed?
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            <strong>Plan Remaining Only:</strong> Only plan tasks that are not yet assigned. Already planned tasks (including locked ones) will be preserved.
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            <strong>Replan All:</strong> Clear all existing assignments (respecting locks) and replan everything from scratch.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => handleReplanDialogClose(null)}>Cancel</Button>
+          <Button onClick={() => handleReplanDialogClose(false)} variant="outlined">
+            Plan Remaining Only
+          </Button>
+          <Button onClick={() => handleReplanDialogClose(true)} variant="contained" color="primary">
+            Replan All
           </Button>
         </DialogActions>
       </Dialog>

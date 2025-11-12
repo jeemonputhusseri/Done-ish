@@ -65,8 +65,8 @@ export const storiesAPI = {
 
 // Auto Assign
 export const autoAssignAPI = {
-  assignStories: (piId = null, iterationId = null, ignoreLocked = true) => {
-    const payload = { ignoreLocked };
+  assignStories: (piId = null, iterationId = null, ignoreLocked = true, replanAll = false) => {
+    const payload = { ignoreLocked, replanAll };
     if (piId) {
       payload.piId = piId;
     } else if (iterationId) {

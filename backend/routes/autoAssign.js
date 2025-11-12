@@ -9,18 +9,87 @@ const { getEmployeeStorySchedule, findAvailableDays, isWorkingDay } = require('.
 router.post('/stories', async (req, res) => {
   try {
     const db = getDb();
-    const { piId, iterationId, ignoreLocked = true } = req.body;
+    const { piId, iterationId, ignoreLocked = true, replanAll = false } = req.body;
 
     if (!piId && !iterationId) {
       res.status(400).json({ error: 'Either piId or iterationId is required' });
       return;
     }
 
+    // If replanAll is true, clear assignments first (respecting locks)
+    if (replanAll) {
+      console.log('Replan All requested - clearing assignments first (respecting locks)...');
+      
+      try {
+        let clearQuery = `UPDATE stories 
+                         SET assigneeId = CASE 
+                             WHEN (assigneeLocked = 1) THEN assigneeId 
+                             ELSE NULL 
+                           END,
+                           iterationId = CASE 
+                             WHEN (iterationLocked = 1) THEN iterationId 
+                             ELSE NULL 
+                           END,
+                           startDay = CASE 
+                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDay 
+                             ELSE NULL 
+                           END,
+                           endDay = CASE 
+                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDay 
+                             ELSE NULL 
+                           END,
+                           startDate = CASE 
+                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDate 
+                             ELSE NULL 
+                           END,
+                           endDate = CASE 
+                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDate 
+                             ELSE NULL 
+                           END,
+                           spansIterations = CASE 
+                             WHEN (iterationLocked = 1) THEN spansIterations 
+                             ELSE 0 
+                           END,
+                           endIterationNumber = CASE 
+                             WHEN (iterationLocked = 1) THEN endIterationNumber 
+                             ELSE NULL 
+                           END
+                         WHERE status != 'completed'`;
+        const clearParams = [];
+        
+        if (piId) {
+          clearQuery += ` AND (iterationId IS NULL OR EXISTS (
+            SELECT 1 FROM iterations i WHERE i.id = iterationId AND i.piId = ?
+          ))`;
+          clearParams.push(piId);
+        } else if (iterationId) {
+          clearQuery += ` AND (iterationId IS NULL OR iterationId = ?)`;
+          clearParams.push(iterationId);
+        }
+        
+        await new Promise((resolve, reject) => {
+          db.run(clearQuery, clearParams, function(err) {
+            if (err) {
+              console.error('Error clearing assignments for replan:', err);
+              reject(err);
+            } else {
+              console.log(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
+              resolve();
+            }
+          });
+        });
+      } catch (clearError) {
+        console.error('Error during clear operation:', clearError);
+        res.status(500).json({ error: `Failed to clear assignments: ${clearError.message}` });
+        return;
+      }
+    }
+
     // Get stories for planning - EXCLUDE completed AND backlog
     // Include stories that are:
     // 1. Not completed (status != 'completed')
     // 2. Not in backlog (status != 'backlog') - backlog stories are not ready for planning
-    // 3. Not already fully planned (if they have assignee, iteration, and day info, skip them)
+    // 3. Not already fully planned (if they have assignee, iteration, and day info, skip them) - UNLESS replanAll is true
     // 4. For PI-level: unassigned OR in this PI's iterations
     // 5. For iteration-level: unassigned OR in this iteration
     let query = `SELECT s.*, e.priority as epicPriority, e.startDate as epicStartDate, s.plannedStartDate
@@ -35,8 +104,10 @@ router.post('/stories', async (req, res) => {
     }
     
     // Exclude already fully planned stories (have assignee, iterationId, startDay, endDay)
-    // These are already planned and should not be reassigned
-    query += " AND NOT (s.assigneeId IS NOT NULL AND s.assigneeId != '' AND s.iterationId IS NOT NULL AND s.startDay IS NOT NULL AND s.endDay IS NOT NULL)";
+    // UNLESS replanAll is true - in that case, include them for replanning
+    if (!replanAll) {
+      query += " AND NOT (s.assigneeId IS NOT NULL AND s.assigneeId != '' AND s.iterationId IS NOT NULL AND s.startDay IS NOT NULL AND s.endDay IS NOT NULL)";
+    }
     
     if (piId) {
       // Get stories that are either:
@@ -141,7 +212,7 @@ router.post('/stories', async (req, res) => {
                   endDate: iterations[0].endDate,
                 });
               }
-              await performAssignment(stories, employees, pi, iterations, res, db, false, ignoreLocked);
+              await performAssignment(stories, employees, pi, iterations, res, db, false, ignoreLocked, replanAll);
             });
           });
         } else if (iterationId) {
@@ -153,14 +224,16 @@ router.post('/stories', async (req, res) => {
             iterations = [iter];
             db.get("SELECT * FROM pis WHERE id = ?", [iter.piId], async (err, piRow) => {
               pi = piRow;
-              await performAssignment(stories, employees, pi, iterations, res, db, false, ignoreLocked);
+              await performAssignment(stories, employees, pi, iterations, res, db, false, ignoreLocked, replanAll);
             });
           });
         }
       });
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('Auto-assign endpoint error:', error);
+    console.error('Error stack:', error.stack);
+    res.status(500).json({ error: error.message || 'Internal server error during auto-assignment' });
   }
 });
 
@@ -235,7 +308,7 @@ router.post('/replan/:employeeId', async (req, res) => {
   }
 });
 
-async function performAssignment(stories, employees, pi, iterations, res, db, isReplan = false, ignoreLocked = true) {
+async function performAssignment(stories, employees, pi, iterations, res, db, isReplan = false, ignoreLocked = true, replanAll = false) {
   const assignments = [];
   const unassignedStories = [];
   
@@ -519,7 +592,8 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     }
     
     // Skip if already fully planned (has assignee, iteration, and day info)
-    if (story.assigneeId && story.assigneeId !== '' && 
+    // UNLESS replanAll is true - in that case, we want to replan them
+    if (!replanAll && story.assigneeId && story.assigneeId !== '' && 
         story.iterationId && story.startDay != null && story.endDay != null) {
       console.log(`  ✓ Skipping "${story.name}" - already fully planned`);
       continue;
