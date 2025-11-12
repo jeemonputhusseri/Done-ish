@@ -117,30 +117,6 @@ function AnalyticsPage() {
           <Grid item xs={12} md={6}>
             <Paper sx={{ p: 3 }}>
               <Typography variant="h6" gutterBottom>
-                Capacity Utilization by Iteration
-              </Typography>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={capacityData.map(d => ({
-                  iteration: `ITR${d.iteration.iterationNumber}`,
-                  utilization: d.employees.reduce((sum, emp) => sum + (emp.utilizationPercentage || 0), 0) / d.employees.length,
-                }))}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="iteration" />
-                  <YAxis label={{ value: 'Utilization %', angle: -90, position: 'insideLeft' }} />
-                  <Tooltip />
-                  <Bar dataKey="utilization" fill="#8884d8" name="Average Utilization %">
-                    {capacityData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={getHeatmapColor(entry.employees.reduce((sum, emp) => sum + (emp.utilizationPercentage || 0), 0) / entry.employees.length)} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </Paper>
-          </Grid>
-
-          <Grid item xs={12} md={6}>
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>
                 Resource Allocation Heatmap
               </Typography>
               <Box sx={{ overflowX: 'auto' }}>
@@ -254,6 +230,30 @@ function AnalyticsPage() {
                   </tbody>
                 </table>
               </Box>
+            </Paper>
+          </Grid>
+
+          <Grid item xs={12} md={6}>
+            <Paper sx={{ p: 3 }}>
+              <Typography variant="h6" gutterBottom>
+                Capacity Utilization by Iteration
+              </Typography>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={capacityData.map(d => ({
+                  iteration: `ITR${d.iteration.iterationNumber}`,
+                  utilization: d.employees.reduce((sum, emp) => sum + (emp.utilizationPercentage || 0), 0) / d.employees.length,
+                }))}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="iteration" />
+                  <YAxis label={{ value: 'Utilization %', angle: -90, position: 'insideLeft' }} />
+                  <Tooltip />
+                  <Bar dataKey="utilization" fill="#8884d8" name="Average Utilization %">
+                    {capacityData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={getHeatmapColor(entry.employees.reduce((sum, emp) => sum + (emp.utilizationPercentage || 0), 0) / entry.employees.length)} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
             </Paper>
           </Grid>
 
