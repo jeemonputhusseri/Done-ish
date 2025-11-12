@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -26,6 +26,7 @@ function NewsPage() {
   const [error, setError] = useState(null);
   const [news, setNews] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedSources, setSelectedSources] = useState(new Set());
 
   useEffect(() => {
     fetchNews();
@@ -50,6 +51,43 @@ function NewsPage() {
     setRefreshing(true);
     await fetchNews();
   };
+
+  // Get unique sources from news
+  const uniqueSources = useMemo(() => {
+    const sources = new Set();
+    news.forEach(item => {
+      if (item.source) {
+        sources.add(item.source);
+      }
+    });
+    return Array.from(sources).sort();
+  }, [news]);
+
+  // Toggle source filter
+  const handleSourceToggle = (source) => {
+    setSelectedSources(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(source)) {
+        newSet.delete(source);
+      } else {
+        newSet.add(source);
+      }
+      return newSet;
+    });
+  };
+
+  // Clear all filters
+  const handleClearFilters = () => {
+    setSelectedSources(new Set());
+  };
+
+  // Filter news based on selected sources
+  const filteredNews = useMemo(() => {
+    if (selectedSources.size === 0) {
+      return news;
+    }
+    return news.filter(item => selectedSources.has(item.source));
+  }, [news, selectedSources]);
 
   const getSourceColor = (source) => {
     if (source?.includes('Internal Planning')) return 'primary';
@@ -106,17 +144,67 @@ function NewsPage() {
         </Alert>
       )}
 
-      {news.length === 0 && !loading ? (
+      {/* Source Filter Buttons */}
+      {uniqueSources.length > 0 && (
+        <Box sx={{ mb: 3 }}>
+          <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+            <Typography variant="body2" color="text.secondary" sx={{ mr: 1, fontWeight: 600 }}>
+              Filter by source:
+            </Typography>
+            <Chip
+              label="All"
+              onClick={handleClearFilters}
+              color={selectedSources.size === 0 ? 'primary' : 'default'}
+              variant={selectedSources.size === 0 ? 'filled' : 'outlined'}
+              sx={{
+                cursor: 'pointer',
+                fontWeight: selectedSources.size === 0 ? 600 : 500,
+                '&:hover': {
+                  backgroundColor: selectedSources.size === 0 ? 'primary.dark' : 'action.hover',
+                },
+              }}
+            />
+            {uniqueSources.map((source) => {
+              const isSelected = selectedSources.has(source);
+              return (
+                <Chip
+                  key={source}
+                  label={source}
+                  onClick={() => handleSourceToggle(source)}
+                  color={getSourceColor(source)}
+                  variant={isSelected ? 'filled' : 'outlined'}
+                  sx={{
+                    cursor: 'pointer',
+                    fontWeight: isSelected ? 600 : 500,
+                    '&:hover': {
+                      opacity: 0.8,
+                    },
+                  }}
+                />
+              );
+            })}
+          </Box>
+          {selectedSources.size > 0 && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+              Showing {filteredNews.length} of {news.length} articles
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {filteredNews.length === 0 && !loading ? (
         <Card>
           <CardContent>
             <Typography variant="body1" color="text.secondary" align="center" sx={{ py: 4 }}>
-              No news available at the moment. Try refreshing or check back later.
+              {selectedSources.size > 0
+                ? 'No news found for the selected sources. Try selecting different sources.'
+                : 'No news available at the moment. Try refreshing or check back later.'}
             </Typography>
           </CardContent>
         </Card>
       ) : (
         <Grid container spacing={3}>
-          {news.map((item, index) => (
+          {filteredNews.map((item, index) => (
             <Grid item xs={12} md={6} key={index}>
               <Card
                 sx={{

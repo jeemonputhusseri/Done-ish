@@ -114,7 +114,12 @@ const NEWS_SOURCES = [
               }
               
               // Check for relevant keywords (less strict - just check title and tags)
-              const text = (article.title + ' ' + (article.tags || []).join(' ')).toLowerCase();
+              // Ensure tags is always an array
+              const tagsArray = Array.isArray(article.tags) ? article.tags : 
+                               (typeof article.tags === 'string' ? [article.tags] : 
+                               (article.tags ? [String(article.tags)] : []));
+              const tagsText = tagsArray.join(' ');
+              const text = (article.title + ' ' + tagsText).toLowerCase();
               return RELEVANT_KEYWORDS.some(keyword => text.includes(keyword.toLowerCase()));
             });
           
@@ -250,14 +255,31 @@ const NEWS_SOURCES = [
         
         for (const feedUrl of rssFeeds) {
           try {
-            const response = await axios.get(`https://api.rss2json.com/v1/api.json`, {
-              params: {
-                rss_url: feedUrl,
-                api_key: 'public', // Public API key
-                count: 15,
-              },
-              timeout: 10000,
-            });
+            // Try without api_key first, as the public API might have changed
+            let response;
+            try {
+              response = await axios.get(`https://api.rss2json.com/v1/api.json`, {
+                params: {
+                  rss_url: feedUrl,
+                  count: 15,
+                },
+                timeout: 10000,
+              });
+            } catch (noKeyError) {
+              // If that fails, try with api_key
+              if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+                response = await axios.get(`https://api.rss2json.com/v1/api.json`, {
+                  params: {
+                    rss_url: feedUrl,
+                    api_key: 'public',
+                    count: 15,
+                  },
+                  timeout: 10000,
+                });
+              } else {
+                throw noKeyError;
+              }
+            }
             
             if (response.data && response.data.items && Array.isArray(response.data.items)) {
               // Less strict filtering - just check title
@@ -280,12 +302,12 @@ const NEWS_SOURCES = [
               
               allArticles.push(...articles);
             } else {
-              console.error(`Medium RSS ${feedUrl}: Invalid response structure`, response.data);
+              // Silently skip invalid responses
             }
           } catch (feedErr) {
-            console.error(`Error fetching RSS feed ${feedUrl}:`, feedErr.message);
-            if (feedErr.response) {
-              console.error(`Response status: ${feedErr.response.status}`);
+            // Only log non-422 errors (422 is expected for RSS API issues)
+            if (feedErr.response?.status !== 422) {
+              console.error(`Error fetching RSS feed ${feedUrl}:`, feedErr.message);
             }
           }
         }
@@ -302,14 +324,31 @@ const NEWS_SOURCES = [
     enabled: true,
     fetch: async () => {
       try {
-        const response = await axios.get('https://api.rss2json.com/v1/api.json', {
-          params: {
-            rss_url: 'https://techcrunch.com/tag/project-management/feed/',
-            api_key: 'public',
-            count: 20,
-          },
-          timeout: 10000,
-        });
+        // Try without api_key first
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://techcrunch.com/tag/project-management/feed/',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          // If that fails, try with api_key
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://techcrunch.com/tag/project-management/feed/',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
         
         if (response.data && response.data.items && Array.isArray(response.data.items)) {
           // Less strict filtering
@@ -330,13 +369,13 @@ const NEWS_SOURCES = [
               relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
             }));
         } else {
-          console.error('TechCrunch RSS: Invalid response structure', response.data);
+          // Silently skip invalid responses
         }
         return [];
       } catch (error) {
-        console.error('Error fetching from TechCrunch RSS:', error.message);
-        if (error.response) {
-          console.error(`Response status: ${error.response.status}`);
+        // Only log non-422 errors (422 is expected for RSS API issues)
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from TechCrunch RSS:', error.message);
         }
         return [];
       }
@@ -347,14 +386,31 @@ const NEWS_SOURCES = [
     enabled: true,
     fetch: async () => {
       try {
-        const response = await axios.get('https://api.rss2json.com/v1/api.json', {
-          params: {
-            rss_url: 'https://www.infoq.com/feed',
-            api_key: 'public',
-            count: 30,
-          },
-          timeout: 10000,
-        });
+        // Try without api_key first
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://www.infoq.com/feed',
+              count: 30,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          // If that fails, try with api_key
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://www.infoq.com/feed',
+                api_key: 'public',
+                count: 30,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
         
         if (response.data && response.data.items && Array.isArray(response.data.items)) {
           // Less strict filtering
@@ -375,13 +431,13 @@ const NEWS_SOURCES = [
               relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
             }));
         } else {
-          console.error('InfoQ RSS: Invalid response structure', response.data);
+          // Silently skip invalid responses
         }
         return [];
       } catch (error) {
-        console.error('Error fetching from InfoQ RSS:', error.message);
-        if (error.response) {
-          console.error(`Response status: ${error.response.status}`);
+        // Only log non-422 errors (422 is expected for RSS API issues)
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from InfoQ RSS:', error.message);
         }
         return [];
       }

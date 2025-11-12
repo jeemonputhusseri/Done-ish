@@ -30,12 +30,12 @@ const drawerWidth = 240;
 
 const menuItems = [
   { text: 'Dashboard', icon: <DashboardIcon />, path: '/' },
-  { text: 'Employees', icon: <PeopleIcon />, path: '/employees' },
   { text: 'PI Planning', icon: <ViewKanbanIcon />, path: '/pi-planning' },
   { text: 'Epics & Stories', icon: <WorkIcon />, path: '/epics' },
   { text: 'Analytics', icon: <AnalyticsIcon />, path: '/analytics' },
-  { text: 'Leaves & Holidays', icon: <CalendarTodayIcon />, path: '/leaves-holidays' },
   { text: 'News', icon: <NewspaperIcon />, path: '/news' },
+  { text: 'Employees', icon: <PeopleIcon />, path: '/employees' },
+  { text: 'Leaves & Holidays', icon: <CalendarTodayIcon />, path: '/leaves-holidays' },
   { text: 'Settings', icon: <SettingsIcon />, path: '/settings' },
 ];
 
@@ -193,6 +193,7 @@ function Layout({ children }) {
               fontWeight: 700,
               color: 'text.primary',
               fontSize: '1.25rem',
+              display: { xs: 'block', sm: 'none' }, // Only show on mobile when sidebar is hidden
             }}
           >
             Done-ish
