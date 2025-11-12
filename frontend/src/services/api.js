@@ -165,5 +165,14 @@ export const newsAPI = {
   getAll: () => api.get('/news'),
 };
 
+// Database
+export const databaseAPI = {
+  getTables: () => api.get('/database/tables'),
+  getTableSchema: (tableName) => api.get(`/database/tables/${tableName}/schema`),
+  getTableData: (tableName, limit = 100, offset = 0) => 
+    api.get(`/database/tables/${tableName}/data`, { params: { limit, offset } }),
+  executeQuery: (query) => api.post('/database/query', { query }),
+};
+
 export default api;
 

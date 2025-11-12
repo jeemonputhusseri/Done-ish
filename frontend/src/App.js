@@ -13,6 +13,7 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import LeavesHolidaysPage from './pages/LeavesHolidaysPage';
 import SettingsPage from './pages/SettingsPage';
 import NewsPage from './pages/NewsPage';
+import DatabasePage from './pages/DatabasePage';
 
 const theme = createTheme({
   palette: {
@@ -326,6 +327,7 @@ function App() {
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/leaves-holidays" element={<LeavesHolidaysPage />} />
             <Route path="/news" element={<NewsPage />} />
+            <Route path="/database" element={<DatabasePage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         </Layout>
