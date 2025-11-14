@@ -31,19 +31,19 @@ router.post('/stories', async (req, res) => {
                              ELSE NULL 
                            END,
                            startDay = CASE 
-                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDay 
+                             WHEN (iterationLocked = 1) THEN startDay 
                              ELSE NULL 
                            END,
                            endDay = CASE 
-                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDay 
+                             WHEN (iterationLocked = 1) THEN endDay 
                              ELSE NULL 
                            END,
                            startDate = CASE 
-                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDate 
+                             WHEN (iterationLocked = 1) THEN startDate 
                              ELSE NULL 
                            END,
                            endDate = CASE 
-                             WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDate 
+                             WHEN (iterationLocked = 1) THEN endDate 
                              ELSE NULL 
                            END,
                            spansIterations = CASE 
@@ -1706,6 +1706,8 @@ router.post('/clear-assignments', async (req, res) => {
     // IMPORTANT: Do NOT clear assignments for locked stories
     // Locked stories should maintain their assignments
     // Clear assignee only if not locked, clear iteration only if not locked
+    // Date fields (startDate, endDate, startDay, endDay) are dependent on iteration,
+    // so they should only be preserved when iteration is locked, not when only assignee is locked
     let query = `UPDATE stories 
                  SET assigneeId = CASE 
                      WHEN (assigneeLocked = 1) THEN assigneeId 
@@ -1716,19 +1718,19 @@ router.post('/clear-assignments', async (req, res) => {
                      ELSE NULL 
                    END,
                    startDay = CASE 
-                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDay 
+                     WHEN (iterationLocked = 1) THEN startDay 
                      ELSE NULL 
                    END,
                    endDay = CASE 
-                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDay 
+                     WHEN (iterationLocked = 1) THEN endDay 
                      ELSE NULL 
                    END,
                    startDate = CASE 
-                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN startDate 
+                     WHEN (iterationLocked = 1) THEN startDate 
                      ELSE NULL 
                    END,
                    endDate = CASE 
-                     WHEN (assigneeLocked = 1 OR iterationLocked = 1) THEN endDate 
+                     WHEN (iterationLocked = 1) THEN endDate 
                      ELSE NULL 
                    END,
                    spansIterations = CASE 
@@ -1740,7 +1742,7 @@ router.post('/clear-assignments', async (req, res) => {
                      ELSE NULL 
                    END
                  WHERE status != 'completed'
-                 AND ((assigneeLocked = 0 OR assigneeLocked IS NULL) OR (iterationLocked = 0 OR iterationLocked IS NULL))`;
+                 AND NOT (COALESCE(assigneeLocked, 0) = 1 AND COALESCE(iterationLocked, 0) = 1)`;
     const params = [];
     
     // If piId is provided, only clear assignments for that PI's stories
