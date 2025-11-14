@@ -14,7 +14,9 @@ import {
   FormGroup,
   Alert,
   CircularProgress,
+  Chip,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 import { configAPI } from '../services/api';
 
 function SettingsPage() {
@@ -22,7 +24,9 @@ function SettingsPage() {
     weekendDays: [0, 6],
     iterationLengthDays: 14,
     defaultDailyCapacity: 8,
+    locations: [],
   });
+  const [newLocation, setNewLocation] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
@@ -35,7 +39,11 @@ function SettingsPage() {
     try {
       setLoading(true);
       const response = await configAPI.getAll();
-      setConfig(response.data);
+      const configData = {
+        ...response.data,
+        locations: response.data.locations || [],
+      };
+      setConfig(configData);
     } catch (error) {
       console.error('Failed to fetch config:', error);
     } finally {
@@ -52,6 +60,7 @@ function SettingsPage() {
         configAPI.update('weekendDays', config.weekendDays),
         configAPI.update('iterationLengthDays', config.iterationLengthDays),
         configAPI.update('defaultDailyCapacity', config.defaultDailyCapacity),
+        configAPI.update('locations', config.locations || []),
       ]);
       
       setMessage({ type: 'success', text: 'Settings saved successfully' });
@@ -60,6 +69,23 @@ function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAddLocation = () => {
+    if (newLocation.trim() && !(config.locations || []).includes(newLocation.trim())) {
+      setConfig({
+        ...config,
+        locations: [...(config.locations || []), newLocation.trim()],
+      });
+      setNewLocation('');
+    }
+  };
+
+  const handleRemoveLocation = (locationToRemove) => {
+    setConfig({
+      ...config,
+      locations: (config.locations || []).filter(loc => loc !== locationToRemove),
+    });
   };
 
   const toggleWeekendDay = (day) => {
@@ -144,6 +170,51 @@ function SettingsPage() {
               />
             ))}
           </FormGroup>
+        </Box>
+
+        <Box sx={{ mt: 3 }}>
+          <Typography variant="subtitle1" gutterBottom>
+            Locations (for news filtering)
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Add locations to filter news relevant to your team's geographic areas
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 1, mb: 2 }}>
+            <TextField
+              fullWidth
+              label="Add Location"
+              value={newLocation}
+              onChange={(e) => setNewLocation(e.target.value)}
+              onKeyPress={(e) => {
+                if (e.key === 'Enter') {
+                  handleAddLocation();
+                }
+              }}
+              placeholder="e.g., New York, London, Tokyo"
+              size="small"
+            />
+            <Button
+              variant="outlined"
+              onClick={handleAddLocation}
+              startIcon={<AddIcon />}
+              disabled={!newLocation.trim()}
+            >
+              Add
+            </Button>
+          </Box>
+          {(config.locations || []).length > 0 && (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+              {(config.locations || []).map((location, index) => (
+                <Chip
+                  key={index}
+                  label={location}
+                  onDelete={() => handleRemoveLocation(location)}
+                  color="primary"
+                  variant="outlined"
+                />
+              ))}
+            </Box>
+          )}
         </Box>
 
         <Box sx={{ mt: 3 }}>

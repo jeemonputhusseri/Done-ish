@@ -77,12 +77,43 @@ const RELEVANT_KEYWORDS = [
   'union',
 ];
 
+// Helper function to get locations from config
+function getLocationsFromConfig(db) {
+  return new Promise((resolve) => {
+    if (!db) {
+      resolve([]);
+      return;
+    }
+    
+    db.get("SELECT value FROM config WHERE key = ?", ['locations'], (err, row) => {
+      if (err) {
+        console.error('Error fetching locations from config:', err);
+        resolve([]);
+        return;
+      }
+      
+      if (!row || !row.value) {
+        resolve([]);
+        return;
+      }
+      
+      try {
+        const locations = JSON.parse(row.value);
+        resolve(Array.isArray(locations) ? locations : []);
+      } catch (e) {
+        console.error('Error parsing locations from config:', e);
+        resolve([]);
+      }
+    });
+  });
+}
+
 // News sources configuration
 const NEWS_SOURCES = [
   {
     name: 'NewsAPI',
     enabled: process.env.NEWS_API_KEY ? true : false,
-    fetch: async () => {
+    fetch: async (locations = []) => {
       if (!process.env.NEWS_API_KEY) return [];
       
       try {
@@ -96,6 +127,17 @@ const NEWS_SOURCES = [
           'tech outage',
           'API deprecation',
         ];
+        
+        // Add location-specific queries if locations are configured
+        if (locations && locations.length > 0) {
+          locations.forEach(location => {
+            queries.push(`${location} technology`);
+            queries.push(`${location} news`);
+            queries.push(`${location} holiday`);
+            queries.push(`${location} disaster`);
+            queries.push(`${location} outage`);
+          });
+        }
         
         const allArticles = [];
         for (const query of queries) {
@@ -689,6 +731,12 @@ router.get('/', async (req, res) => {
       return res.status(500).json({ error: 'Database not available' });
     }
     
+    // Fetch locations from config
+    const locations = await getLocationsFromConfig(db);
+    if (locations.length > 0) {
+      console.log(`Using locations for news filtering: ${locations.join(', ')}`);
+    }
+    
     const allNews = [];
     const sourceResults = {};
     
@@ -698,7 +746,10 @@ router.get('/', async (req, res) => {
     
     const sourcePromises = enabledSources.map(async (source) => {
       try {
-        const result = await source.fetch();
+        // Pass locations to NewsAPI source, other sources don't need it
+        const result = source.name === 'NewsAPI' 
+          ? await source.fetch(locations)
+          : await source.fetch();
         const count = Array.isArray(result) ? result.length : 0;
         sourceResults[source.name] = { success: true, count };
         console.log(`✓ ${source.name}: ${count} articles`);
