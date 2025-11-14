@@ -220,6 +220,13 @@ function EpicsStoriesPage() {
           ...data, 
           assigneeLocked: editing.assigneeLocked || false,
           iterationLocked: editing.iterationLocked || false,
+          // Preserve date fields if not explicitly changed
+          startDate: editing.startDate,
+          endDate: editing.endDate,
+          startDay: editing.startDay,
+          endDay: editing.endDay,
+          spansIterations: editing.spansIterations,
+          endIterationNumber: editing.endIterationNumber,
         });
       } else {
         await storiesAPI.create(data);

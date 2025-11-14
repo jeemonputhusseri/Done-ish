@@ -173,12 +173,13 @@ router.put('/:id', async (req, res) => {
     // If status is changing to backlog, clear all assignment fields
     // IMPORTANT: However, if the story is locked, preserve its assignments
     // For completed stories, keep iterationId and assigneeId for tracking progress
-    let finalAssigneeId = assigneeId;
-    let finalIterationId = iterationId;
-    let finalStartDate = startDate;
-    let finalEndDate = endDate;
-    let finalStartDay = startDay;
-    let finalEndDay = endDay;
+    // Preserve existing date values if not provided in the update (undefined means don't change)
+    let finalAssigneeId = assigneeId !== undefined ? assigneeId : oldStory.assigneeId;
+    let finalIterationId = iterationId !== undefined ? iterationId : oldStory.iterationId;
+    let finalStartDate = startDate !== undefined ? startDate : oldStory.startDate;
+    let finalEndDate = endDate !== undefined ? endDate : oldStory.endDate;
+    let finalStartDay = startDay !== undefined ? startDay : oldStory.startDay;
+    let finalEndDay = endDay !== undefined ? endDay : oldStory.endDay;
     let finalSpansIterations = spansIterations !== undefined ? (spansIterations ? 1 : 0) : null;
     let finalEndIterationNumber = endIterationNumber !== undefined ? endIterationNumber : null;
     
@@ -387,8 +388,11 @@ router.put('/:id', async (req, res) => {
        WHERE id = ?`,
       [
         epicId, name, description, storyPoints, priority, status, finalAssigneeId, finalIterationId, 
-        taskType, estimatedHours, finalAssigneeLocked, finalIterationLocked, finalStartDate || null, finalEndDate || null, 
-        finalStartDay || null, finalEndDay || null, 
+        taskType, estimatedHours, finalAssigneeLocked, finalIterationLocked, 
+        finalStartDate, 
+        finalEndDate, 
+        finalStartDay, 
+        finalEndDay, 
         finalSpansIterations !== null ? finalSpansIterations : (oldStory.spansIterations || 0),
         finalEndIterationNumber !== null ? finalEndIterationNumber : (oldStory.endIterationNumber || null),
         plannedStartDate !== undefined ? plannedStartDate : oldStory.plannedStartDate,
