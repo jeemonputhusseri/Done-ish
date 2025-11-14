@@ -2507,20 +2507,87 @@ function EpicsStoriesPage() {
               <Typography variant="body2" fontWeight={600} gutterBottom>
                 Sample Format:
               </Typography>
-              <Box component="pre" sx={{ 
+              <Box sx={{ 
                 fontSize: '0.75rem', 
                 backgroundColor: 'grey.100', 
-                p: 1, 
+                p: 1.5, 
                 borderRadius: 1,
                 overflow: 'auto',
                 mb: 0,
               }}>
-{`Epic	Epic priority	Story	Story priority	Estimation	Assignee
-Epics1 name	1	Story 1 name		20	Jammy
-		Story 2 name		24	
-		Stafsdfasdme		40	
-Epicasdfads	2	fasdfa			
-		fhafhgafga	2	20	`}
+                <Table size="small" sx={{ '& td': { border: '1px solid', borderColor: 'divider', px: 1, py: 0.5, fontSize: '0.75rem' } }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Epic</TableCell>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Epic Priority</TableCell>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Story</TableCell>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Story Priority</TableCell>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Estimation</TableCell>
+                      <TableCell sx={{ fontWeight: 600, backgroundColor: 'grey.200' }}>Assignee</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell>Epic name 1</TableCell>
+                      <TableCell>1</TableCell>
+                      <TableCell>Story name 1</TableCell>
+                      <TableCell>1</TableCell>
+                      <TableCell>20</TableCell>
+                      <TableCell>Employee name 1</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                      <TableCell>Story name 2</TableCell>
+                      <TableCell>2</TableCell>
+                      <TableCell>24</TableCell>
+                      <TableCell></TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                      <TableCell>Story name 3</TableCell>
+                      <TableCell>1</TableCell>
+                      <TableCell>32</TableCell>
+                      <TableCell></TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Epic name 2</TableCell>
+                      <TableCell>1</TableCell>
+                      <TableCell>Story name 4</TableCell>
+                      <TableCell>1</TableCell>
+                      <TableCell>40</TableCell>
+                      <TableCell></TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                      <TableCell>Story name 5</TableCell>
+                      <TableCell>2</TableCell>
+                      <TableCell>20</TableCell>
+                      <TableCell>Employee name 2</TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>Epic name 3</TableCell>
+                      <TableCell>2</TableCell>
+                      <TableCell>Story name 6</TableCell>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell></TableCell>
+                      <TableCell></TableCell>
+                      <TableCell>Story name 7</TableCell>
+                      <TableCell>2</TableCell>
+                      <TableCell>28</TableCell>
+                      <TableCell></TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+                <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }}>
+                  Note: Empty cells can be left blank. Epic name can be repeated for multiple stories under the same epic.
+                </Typography>
               </Box>
             </Alert>
 
@@ -2531,7 +2598,7 @@ Epicasdfads	2	fasdfa
               label="Paste Excel Data Here"
               value={bulkImportText}
               onChange={(e) => setBulkImportText(e.target.value)}
-              placeholder="Epic	Epic priority	Story	Story priority	Estimation	Assignee&#10;Epic 1	1	Story 1		20	John"
+              placeholder="Epic	Epic priority	Story	Story priority	Estimation	Assignee&#10;Epic name 1	1	Story name 1	1	20	Employee name 1&#10;		Story name 2	2	24	"
               sx={{ mt: 2 }}
             />
           </Box>
