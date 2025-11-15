@@ -14,6 +14,9 @@ import {
   CheckCircle as CheckCircleIcon,
   Cancel as CancelIcon,
   ErrorOutline as ErrorOutlineIcon,
+  ThumbUp as ThumbUpIcon,
+  ThumbDown as ThumbDownIcon,
+  Dangerous as DangerousIcon,
 } from '@mui/icons-material';
 import { format, parseISO, eachDayOfInterval, differenceInDays, addDays, isWithinInterval, isWeekend, startOfDay } from 'date-fns';
 import { useDrag, useDrop } from 'react-dnd';
@@ -103,7 +106,7 @@ const calculateWorkingDays = (startDate, endDate, holidays = [], leaves = [], em
 };
 
 // Story bar component with drag support
-function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDateChange, dependencies, allStories, epics, employees, iterations, overlaps, onStoryClick, holidays = [], leaves = [] }) {
+function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDateChange, dependencies, allStories, epics, employees, iterations, overlaps, onStoryClick, holidays = [], leaves = [], dayWidth = 30 }) {
   const [{ isDragging }, drag, preview] = useDrag({
     type: ITEM_TYPE,
     item: () => {
@@ -159,24 +162,34 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
 
   const hasOverlap = overlaps && overlaps.some(ov => ov.stories.some(s => s.id === story.id));
   const isReady = !!(story.figmaReady && story.groomingComplete && story.solutioningComplete);
+  const onlyFigmaNotReady = !story.figmaReady && story.groomingComplete && story.solutioningComplete;
   
-  // Priority order: Overlap > Completed > Prerequisites check > Status
+  // Calculate readiness level for planned stories
+  const readinessCount = [story.figmaReady, story.groomingComplete, story.solutioningComplete].filter(Boolean).length;
+  const isPartiallyReady = readinessCount > 0 && readinessCount < 3;
+  const isFullyReady = readinessCount === 3;
+  const isNotReady = readinessCount === 0;
+  
+  // Priority order: Overlap > Completed > Status > Prerequisites check (for icon only)
+  // Use darker shades for better white text readability
   const barColor = hasOverlap 
-    ? '#d32f2f' // Dark red for overlaps - most urgent
+    ? '#c62828' // Dark red for overlaps - most urgent
     : story.status === 'completed' 
-      ? '#2e7d32' // Dark green for completed - distinct from ready
-      : !isReady 
-        ? '#ffa726' // Amber/orange for prerequisites not complete - check BEFORE status
-        : story.status === 'planned' 
-          ? '#1976d2' // Bright blue for planned (only if prerequisites are complete)
-          : story.status === 'inProgress' 
-            ? '#f57c00' // Dark orange for in progress
-            : '#757575'; // Medium gray for backlog
+      ? '#2e7d32' // Dark green for completed - always green with tick
+      : story.status === 'planned' 
+        ? isFullyReady
+          ? '#f57c00' // Standard amber for fully ready
+          : isPartiallyReady
+            ? '#e65100' // Dark amber for partially ready
+            : '#616161' // Grey for not ready
+        : story.status === 'inProgress' 
+          ? '#1976d2' // Dark blue for in progress
+          : '#616161'; // Dark grey for backlog
 
   // Calculate calendar days for bar width (actual span including weekends/holidays/leaves)
   // This shows the real timeline span, not just working days
   const calendarDays = differenceInDays(parseISO(endDate), parseISO(startDate)) + 1;
-  const width = Math.max(calendarDays * 20, 60); // Minimum 60px width, 20px per day
+  const width = Math.max(calendarDays * dayWidth, 60); // Minimum 60px width, uses dayWidth per day
 
   return (
     <Box
@@ -196,7 +209,7 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
       }}
       sx={{
         position: 'relative',
-        height: 32,
+        height: 40,
         minWidth: width,
         width: width,
         bgcolor: barColor,
@@ -206,7 +219,7 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
         px: 1,
         cursor: isDragging ? 'grabbing' : 'grab',
         opacity: isDragging ? 0.5 : 1,
-        border: hasOverlap ? '2px solid #d32f2f' : '1px solid rgba(0,0,0,0.2)',
+        border: hasOverlap ? '2px solid #b71c1c' : '1px solid rgba(0,0,0,0.2)',
         boxShadow: isDragging ? 3 : 1,
         zIndex: isDragging ? 20 : 10,
         pointerEvents: 'auto',
@@ -222,7 +235,7 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
         },
       }}
     >
-      <DragIndicator sx={{ fontSize: 16, color: 'white', mr: 0.5, pointerEvents: 'none' }} />
+      <DragIndicator sx={{ fontSize: 18, color: 'white', mr: 0.5, pointerEvents: 'none' }} />
       <Tooltip
         title={
           <Box>
@@ -244,7 +257,7 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
         }
       >
         <Typography
-          variant="caption"
+          variant="body2"
           onClick={(e) => {
             e.stopPropagation();
             if (onStoryClick) {
@@ -254,6 +267,7 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
           sx={{
             color: 'white',
             fontWeight: 600,
+            fontSize: '0.875rem',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -268,11 +282,25 @@ function StoryBar({ story, epic, assignee, iteration, startDate, endDate, onDate
         </Typography>
       </Tooltip>
       {hasOverlap ? (
-        <WarningIcon sx={{ fontSize: 14, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        <WarningIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+      ) : story.status === 'completed' ? (
+        <CheckCircleIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+      ) : story.status === 'planned' ? (
+        isFullyReady ? (
+          <ThumbUpIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        ) : isPartiallyReady ? (
+          <WarningIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        ) : (
+          <ThumbDownIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        )
       ) : !isReady ? (
-        <ErrorOutlineIcon sx={{ fontSize: 14, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        onlyFigmaNotReady ? (
+          <WarningIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        ) : (
+          <DangerousIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        )
       ) : (
-        <CheckCircleIcon sx={{ fontSize: 14, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
+        <ThumbUpIcon sx={{ fontSize: 16, color: 'white', ml: 0.5, pointerEvents: 'none' }} />
       )}
     </Box>
   );
@@ -508,7 +536,7 @@ function GanttView({
   }
 
   const days = eachDayOfInterval({ start: dateRange.start, end: dateRange.end });
-  const dayWidth = 20;
+  const dayWidth = 30; // 1.5x of original 20px
 
   const getGroupLabel = (groupId) => {
     if (groupBy === 'employee') {
@@ -1003,7 +1031,7 @@ function GanttView({
             const maxLayers = storyLayers.length > 0 
               ? Math.max(...storyLayers.map(s => s.layer || 0), 0) + 1 
               : 1;
-            const rowHeight = Math.max(60, maxLayers * 42);
+            const rowHeight = Math.max(60, maxLayers * 60);
             
             return (
               <Paper key={groupId} sx={{ mb: 1, overflow: 'visible', minWidth: 'max-content' }}>
@@ -1236,9 +1264,9 @@ function GanttView({
                         const toLayer = storyLayers.find(sp => sp.story.id === toStory.id)?.layer || 0;
                         
                         const fromX = fromPos.left + (differenceInDays(parseISO(fromStory.endDate), parseISO(fromStory.startDate)) + 1) * dayWidth;
-                        const fromY = 8 + (fromLayer || 0) * 40 + 16; // Center of story bar
+                        const fromY = 8 + (fromLayer || 0) * 52 + 20; // Center of story bar
                         const toX = toPos.left;
-                        const toY = 8 + (toLayer || 0) * 40 + 16; // Center of story bar
+                        const toY = 8 + (toLayer || 0) * 52 + 20; // Center of story bar
                         
                         return (
                           <DependencyArrow
@@ -1268,7 +1296,7 @@ function GanttView({
                           sx={{
                             position: 'absolute',
                             left: left,
-                            top: 8 + (layer || 0) * 40,
+                            top: 8 + (layer || 0) * 52,
                             zIndex: 10,
                             pointerEvents: 'auto',
                           }}
@@ -1290,6 +1318,7 @@ function GanttView({
                             onStoryClick={onStoryClick}
                             holidays={holidays}
                             leaves={leaves}
+                            dayWidth={dayWidth}
                           />
                         </Box>
                       );
@@ -1317,31 +1346,39 @@ function GanttView({
         </Typography>
         <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#2e7d32', borderRadius: 0.5 }} />
+            <Box sx={{ width: 24, height: 16, bgcolor: '#2e7d32', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <CheckCircleIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
             <Typography variant="caption">Completed</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#1976d2', borderRadius: 0.5 }} />
-            <Typography variant="caption">Planned</Typography>
+            <Box sx={{ width: 24, height: 16, bgcolor: '#f57c00', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ThumbUpIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
+            <Typography variant="caption">Planned (Fully Ready)</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#f57c00', borderRadius: 0.5 }} />
+            <Box sx={{ width: 24, height: 16, bgcolor: '#e65100', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <WarningIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
+            <Typography variant="caption">Planned (Partially Ready)</Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ width: 24, height: 16, bgcolor: '#616161', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ThumbDownIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
+            <Typography variant="caption">Planned (Not Ready)</Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ width: 24, height: 16, bgcolor: '#1976d2', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ThumbUpIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
             <Typography variant="caption">In Progress</Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#66bb6a', borderRadius: 0.5 }} />
-            <Typography variant="caption">Ready (All prerequisites complete)</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#ffa726', borderRadius: 0.5 }} />
-            <Typography variant="caption">Prerequisites Not Complete</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#757575', borderRadius: 0.5 }} />
-            <Typography variant="caption">Backlog</Typography>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ width: 24, height: 16, bgcolor: '#d32f2f', borderRadius: 0.5, border: '2px solid #b71c1c' }} />
+            <Box sx={{ width: 24, height: 16, bgcolor: '#c62828', borderRadius: 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #b71c1c' }}>
+              <WarningIcon sx={{ fontSize: 12, color: 'white' }} />
+            </Box>
             <Typography variant="caption">Overlap Detected</Typography>
           </Box>
         </Box>

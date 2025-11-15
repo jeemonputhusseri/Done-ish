@@ -121,7 +121,8 @@
 2. **Check existing code** - reuse patterns and utilities
 3. **Plan the implementation** - consider edge cases and error handling
 4. **Implement incrementally** - test as you go
-5. **Verify the result** - ensure it works as expected and handles edge cases
+5. **Do proper code review** - code review
+6. **Verify the result** - ensure it works as expected and handles edge cases
 
 ## Communication
 - Explain what you're doing and why
