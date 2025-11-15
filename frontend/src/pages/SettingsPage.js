@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { configAPI } from '../services/api';
+import { getPageVisibility, togglePageVisibility, defaultPageVisibility } from '../utils/pageVisibility';
 
 function SettingsPage() {
   const [config, setConfig] = useState({
@@ -30,10 +31,34 @@ function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
+  const [pageVisibility, setPageVisibility] = useState(getPageVisibility());
 
   useEffect(() => {
     fetchConfig();
+    loadPageVisibility();
   }, []);
+
+  const loadPageVisibility = () => {
+    setPageVisibility(getPageVisibility());
+  };
+
+  const handleTogglePageVisibility = (path) => {
+    // Settings page cannot be toggled
+    if (path === '/settings') return;
+    
+    const currentVisibility = pageVisibility[path] !== false;
+    togglePageVisibility(path, !currentVisibility);
+    
+    // Update local state
+    const updated = { ...pageVisibility, [path]: !currentVisibility };
+    setPageVisibility(updated);
+    
+    // Dispatch custom event to update Layout component
+    window.dispatchEvent(new Event('pageVisibilityChanged'));
+    
+    setMessage({ type: 'success', text: 'Page visibility updated' });
+    setTimeout(() => setMessage(null), 2000);
+  };
 
   const fetchConfig = async () => {
     try {
@@ -226,6 +251,108 @@ function SettingsPage() {
             {saving ? 'Saving...' : 'Save Settings'}
           </Button>
         </Box>
+      </Paper>
+
+      <Paper sx={{ p: 3, maxWidth: 600, mt: 3 }}>
+        <Typography variant="h6" gutterBottom>
+          Page Visibility Settings
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+          Control which pages are visible in the navigation menu. Hidden pages can still be accessed via direct URL.
+        </Typography>
+
+        <FormGroup>
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/'] !== false}
+                onChange={() => handleTogglePageVisibility('/')}
+              />
+            }
+            label="Dashboard"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/pi-planning'] !== false}
+                onChange={() => handleTogglePageVisibility('/pi-planning')}
+              />
+            }
+            label="PI Planning"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/epics'] !== false}
+                onChange={() => handleTogglePageVisibility('/epics')}
+              />
+            }
+            label="Epics & Stories"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/advanced-planning'] !== false}
+                onChange={() => handleTogglePageVisibility('/advanced-planning')}
+              />
+            }
+            label="Advanced Planning"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/analytics'] !== false}
+                onChange={() => handleTogglePageVisibility('/analytics')}
+              />
+            }
+            label="Analytics"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/news'] !== false}
+                onChange={() => handleTogglePageVisibility('/news')}
+              />
+            }
+            label="News"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/employees'] !== false}
+                onChange={() => handleTogglePageVisibility('/employees')}
+              />
+            }
+            label="Employees"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/leaves-holidays'] !== false}
+                onChange={() => handleTogglePageVisibility('/leaves-holidays')}
+              />
+            }
+            label="Leaves & Holidays"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={pageVisibility['/database'] !== false}
+                onChange={() => handleTogglePageVisibility('/database')}
+              />
+            }
+            label="Database"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={true}
+                disabled={true}
+              />
+            }
+            label="Settings (always visible)"
+          />
+        </FormGroup>
       </Paper>
     </Box>
   );

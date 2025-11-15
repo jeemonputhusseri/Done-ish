@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   AppBar,
@@ -27,6 +27,7 @@ import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import SettingsIcon from '@mui/icons-material/Settings';
 import NewspaperIcon from '@mui/icons-material/Newspaper';
 import StorageIcon from '@mui/icons-material/Storage';
+import { isPageVisible } from '../utils/pageVisibility';
 
 const drawerWidth = 240;
 
@@ -45,10 +46,42 @@ const menuItems = [
 
 function Layout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [visibleMenuItems, setVisibleMenuItems] = useState(menuItems);
   const navigate = useNavigate();
   const location = useLocation();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+
+  // Update visible menu items when page visibility changes
+  useEffect(() => {
+    const updateVisibleItems = () => {
+      const filtered = menuItems.filter(item => isPageVisible(item.path));
+      setVisibleMenuItems(filtered);
+    };
+    
+    updateVisibleItems();
+    
+    // Listen for storage changes (when settings are updated in another tab/window)
+    const handleStorageChange = (e) => {
+      if (e.key === 'pageVisibility') {
+        updateVisibleItems();
+      }
+    };
+    
+    window.addEventListener('storage', handleStorageChange);
+    
+    // Also listen for custom event for same-tab updates
+    const handleVisibilityChange = () => {
+      updateVisibleItems();
+    };
+    
+    window.addEventListener('pageVisibilityChanged', handleVisibilityChange);
+    
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('pageVisibilityChanged', handleVisibilityChange);
+    };
+  }, []);
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
@@ -90,7 +123,7 @@ function Layout({ children }) {
         </Typography>
       </Toolbar>
       <List sx={{ flex: 1, px: 1.5, pt: 2 }}>
-        {menuItems.map((item) => {
+        {visibleMenuItems.map((item) => {
           const isSelected = location.pathname === item.path;
           return (
             <ListItem key={item.text} disablePadding sx={{ mb: 0.5 }}>
