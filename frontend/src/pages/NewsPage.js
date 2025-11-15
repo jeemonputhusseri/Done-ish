@@ -4,40 +4,81 @@ import {
   Typography,
   Card,
   CardContent,
-  CardMedia,
   Grid,
   Chip,
   CircularProgress,
   Alert,
   Link,
-  IconButton,
   Button,
+  TextField,
+  InputAdornment,
+  Paper,
+  Divider,
+  List,
+  ListItem,
+  ListItemText,
+  Collapse,
+  IconButton,
+  Autocomplete,
 } from '@mui/material';
 import {
   Article as ArticleIcon,
   OpenInNew as OpenInNewIcon,
   Refresh as RefreshIcon,
   CalendarToday as CalendarIcon,
+  LocationOn as LocationIcon,
+  Search as SearchIcon,
+  ExpandMore as ExpandMoreIcon,
+  ExpandLess as ExpandLessIcon,
+  Summarize as SummarizeIcon,
+  FilterList as FilterListIcon,
 } from '@mui/icons-material';
 import { format, parseISO } from 'date-fns';
-import { newsAPI } from '../services/api';
+import { newsAPI, configAPI } from '../services/api';
 
 function NewsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [news, setNews] = useState([]);
+  const [briefing, setBriefing] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedSources, setSelectedSources] = useState(new Set());
+  const [locationFilter, setLocationFilter] = useState('');
+  const [keywordFilter, setKeywordFilter] = useState('');
+  const [locations, setLocations] = useState([]);
+  const [briefingExpanded, setBriefingExpanded] = useState(true);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   useEffect(() => {
     fetchNews();
+    fetchBriefing();
+    fetchLocations();
   }, []);
+
+  useEffect(() => {
+    // Refetch when filters change
+    if (locationFilter || keywordFilter) {
+      fetchNews();
+    }
+  }, [locationFilter, keywordFilter]);
+
+  const fetchLocations = async () => {
+    try {
+      const response = await configAPI.getAll();
+      setLocations(response.data.locations || []);
+    } catch (err) {
+      console.error('Failed to fetch locations:', err);
+    }
+  };
 
   const fetchNews = async () => {
     try {
       setLoading(true);
       setError(null);
-      const response = await newsAPI.getAll();
+      const params = {};
+      if (locationFilter) params.location = locationFilter;
+      if (keywordFilter) params.keywords = keywordFilter;
+      const response = await newsAPI.getAll(params);
       setNews(response.data || []);
     } catch (err) {
       console.error('Failed to fetch news:', err);
@@ -48,9 +89,18 @@ function NewsPage() {
     }
   };
 
+  const fetchBriefing = async () => {
+    try {
+      const response = await newsAPI.getBriefing();
+      setBriefing(response.data);
+    } catch (err) {
+      console.error('Failed to fetch briefing:', err);
+    }
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
-    await fetchNews();
+    await Promise.all([fetchNews(), fetchBriefing()]);
   };
 
   // Get unique sources from news
@@ -80,14 +130,17 @@ function NewsPage() {
   // Clear all filters
   const handleClearFilters = () => {
     setSelectedSources(new Set());
+    setLocationFilter('');
+    setKeywordFilter('');
   };
 
   // Filter news based on selected sources
   const filteredNews = useMemo(() => {
-    if (selectedSources.size === 0) {
-      return news;
+    let result = news;
+    if (selectedSources.size > 0) {
+      result = result.filter(item => selectedSources.has(item.source));
     }
-    return news.filter(item => selectedSources.has(item.source));
+    return result;
   }, [news, selectedSources]);
 
   const getSourceColor = (source) => {
@@ -110,12 +163,18 @@ function NewsPage() {
         return 'info';
       case 'Technology':
         return 'secondary';
+      case 'Security & Threats':
+        return 'error';
+      case 'Infrastructure & Outages':
+        return 'warning';
+      case 'Holidays & Events':
+        return 'success';
       default:
         return 'default';
     }
   };
 
-  if (loading) {
+  if (loading && !briefing) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
         <CircularProgress />
@@ -125,12 +184,13 @@ function NewsPage() {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
         <Typography variant="h4" fontWeight={700}>
           News & Updates
         </Typography>
         <Button
           variant="outlined"
+          size="small"
           startIcon={<RefreshIcon />}
           onClick={handleRefresh}
           disabled={refreshing}
@@ -140,73 +200,196 @@ function NewsPage() {
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
+        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
         </Alert>
       )}
 
-      {/* Source Filter Buttons */}
-      {uniqueSources.length > 0 && (
-        <Box sx={{ mb: 3 }}>
-          <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
-            <Typography variant="body2" color="text.secondary" sx={{ mr: 1, fontWeight: 600 }}>
-              Filter by source:
+      {/* Briefing Section */}
+      {briefing && (
+        <Card sx={{ mb: 3, bgcolor: 'primary.50', border: '1px solid', borderColor: 'primary.200' }}>
+          <CardContent>
+            <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
+              <Box display="flex" alignItems="center" gap={1}>
+                <SummarizeIcon color="primary" />
+                <Typography variant="h6" fontWeight={600} color="primary.main">
+                  Daily Briefing
+                </Typography>
+              </Box>
+              <IconButton size="small" onClick={() => setBriefingExpanded(!briefingExpanded)}>
+                {briefingExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+              </IconButton>
+            </Box>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              {briefing.summary}
             </Typography>
-            <Chip
-              label="All"
-              onClick={handleClearFilters}
-              color={selectedSources.size === 0 ? 'primary' : 'default'}
-              variant={selectedSources.size === 0 ? 'filled' : 'outlined'}
-              sx={{
-                cursor: 'pointer',
-                fontWeight: selectedSources.size === 0 ? 600 : 500,
-                '&:hover': {
-                  backgroundColor: selectedSources.size === 0 ? 'primary.dark' : 'action.hover',
-                },
-              }}
-            />
-            {uniqueSources.map((source) => {
-              const isSelected = selectedSources.has(source);
-              return (
-                <Chip
-                  key={source}
-                  label={source}
-                  onClick={() => handleSourceToggle(source)}
-                  color={getSourceColor(source)}
-                  variant={isSelected ? 'filled' : 'outlined'}
-                  sx={{
-                    cursor: 'pointer',
-                    fontWeight: isSelected ? 600 : 500,
-                    '&:hover': {
-                      opacity: 0.8,
-                    },
-                  }}
-                />
-              );
-            })}
-          </Box>
-          {selectedSources.size > 0 && (
-            <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-              Showing {filteredNews.length} of {news.length} articles
-            </Typography>
-          )}
-        </Box>
+            <Collapse in={briefingExpanded}>
+              <Box>
+                {Object.entries(briefing.byCategory || {}).map(([category, items]) => (
+                  <Box key={category} sx={{ mb: 2 }}>
+                    <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
+                      {category}
+                    </Typography>
+                    <List dense sx={{ py: 0 }}>
+                      {items.map((item, idx) => (
+                        <ListItem key={idx} sx={{ py: 0.5, px: 0 }}>
+                          <ListItemText
+                            primary={
+                              <Link
+                                href={item.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                sx={{ textDecoration: 'none', color: 'text.primary', fontWeight: 500 }}
+                              >
+                                {item.title}
+                              </Link>
+                            }
+                            secondary={
+                              <Box display="flex" gap={1} alignItems="center" mt={0.5}>
+                                <Chip label={item.source} size="small" sx={{ height: 20, fontSize: '0.7rem' }} />
+                                {item.publishedAt && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    {format(parseISO(item.publishedAt), 'MMM dd')}
+                                  </Typography>
+                                )}
+                              </Box>
+                            }
+                          />
+                        </ListItem>
+                      ))}
+                    </List>
+                  </Box>
+                ))}
+              </Box>
+            </Collapse>
+          </CardContent>
+        </Card>
       )}
 
+      {/* Filters Section */}
+      <Paper sx={{ p: 2, mb: 3 }}>
+        <Box display="flex" alignItems="center" justifyContent="space-between" mb={1.5}>
+          <Box display="flex" alignItems="center" gap={1}>
+            <FilterListIcon fontSize="small" />
+            <Typography variant="subtitle1" fontWeight={600}>
+              Filters
+            </Typography>
+          </Box>
+          <IconButton size="small" onClick={() => setFiltersExpanded(!filtersExpanded)}>
+            {filtersExpanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+          </IconButton>
+        </Box>
+        <Collapse in={filtersExpanded}>
+          <Box>
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid item xs={12} sm={6}>
+                <Autocomplete
+                  freeSolo
+                  options={locations}
+                  value={locationFilter}
+                  onChange={(e, newValue) => setLocationFilter(newValue || '')}
+                  onInputChange={(e, newInputValue) => setLocationFilter(newInputValue)}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Filter by Location"
+                      size="small"
+                      InputProps={{
+                        ...params.InputProps,
+                        startAdornment: (
+                          <>
+                            <InputAdornment position="start">
+                              <LocationIcon fontSize="small" />
+                            </InputAdornment>
+                            {params.InputProps.startAdornment}
+                          </>
+                        ),
+                      }}
+                    />
+                  )}
+                />
+              </Grid>
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
+                  label="Filter by Keywords"
+                  size="small"
+                  value={keywordFilter}
+                  onChange={(e) => setKeywordFilter(e.target.value)}
+                  placeholder="e.g., security, outage, holiday"
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon fontSize="small" />
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+              </Grid>
+            </Grid>
+
+            {/* Source Filter Chips */}
+            {uniqueSources.length > 0 && (
+              <Box>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontWeight: 600 }}>
+                  Filter by source:
+                </Typography>
+                <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+                  <Chip
+                    label="All"
+                    onClick={handleClearFilters}
+                    color={selectedSources.size === 0 ? 'primary' : 'default'}
+                    variant={selectedSources.size === 0 ? 'filled' : 'outlined'}
+                    size="small"
+                    sx={{ cursor: 'pointer' }}
+                  />
+                  {uniqueSources.map((source) => {
+                    const isSelected = selectedSources.has(source);
+                    return (
+                      <Chip
+                        key={source}
+                        label={source}
+                        onClick={() => handleSourceToggle(source)}
+                        color={getSourceColor(source)}
+                        variant={isSelected ? 'filled' : 'outlined'}
+                        size="small"
+                        sx={{ cursor: 'pointer' }}
+                      />
+                    );
+                  })}
+                </Box>
+              </Box>
+            )}
+
+            {(locationFilter || keywordFilter || selectedSources.size > 0) && (
+              <Box mt={2}>
+                <Button size="small" onClick={handleClearFilters}>
+                  Clear All Filters
+                </Button>
+                <Typography variant="caption" color="text.secondary" sx={{ ml: 2 }}>
+                  Showing {filteredNews.length} of {news.length} articles
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </Collapse>
+      </Paper>
+
+      {/* Compact News Grid */}
       {filteredNews.length === 0 && !loading ? (
         <Card>
           <CardContent>
             <Typography variant="body1" color="text.secondary" align="center" sx={{ py: 4 }}>
-              {selectedSources.size > 0
-                ? 'No news found for the selected sources. Try selecting different sources.'
+              {selectedSources.size > 0 || locationFilter || keywordFilter
+                ? 'No news found for the selected filters. Try adjusting your filters.'
                 : 'No news available at the moment. Try refreshing or check back later.'}
             </Typography>
           </CardContent>
         </Card>
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={2}>
           {filteredNews.map((item, index) => (
-            <Grid item xs={12} md={6} key={index}>
+            <Grid item xs={12} sm={6} md={4} key={index}>
               <Card
                 sx={{
                   height: '100%',
@@ -214,66 +397,58 @@ function NewsPage() {
                   flexDirection: 'column',
                   transition: 'all 0.2s ease',
                   '&:hover': {
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
+                    boxShadow: 3,
                     transform: 'translateY(-2px)',
                   },
                 }}
               >
                 {item.imageUrl && (
-                  <CardMedia
+                  <Box
                     component="img"
-                    height="200"
-                    image={item.imageUrl}
+                    src={item.imageUrl}
                     alt={item.title}
                     sx={{
+                      width: '100%',
+                      height: 120,
                       objectFit: 'cover',
                       backgroundColor: 'grey.200',
+                      display: 'block',
                     }}
                     onError={(e) => {
-                      // Hide image if it fails to load
                       e.target.style.display = 'none';
                     }}
                   />
                 )}
-                <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 2.5 }}>
-                  <Box display="flex" alignItems="flex-start" justifyContent="space-between" mb={1.5}>
-                    <Box display="flex" gap={1} flexWrap="wrap" alignItems="center">
+                <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
+                  <Box display="flex" gap={0.5} flexWrap="wrap" mb={1}>
+                    <Chip
+                      label={item.source}
+                      size="small"
+                      color={getSourceColor(item.source)}
+                      sx={{ height: 20, fontSize: '0.7rem', fontWeight: 600 }}
+                    />
+                    {item.category && (
                       <Chip
-                        label={item.source}
+                        label={item.category}
                         size="small"
-                        color={getSourceColor(item.source)}
-                        sx={{ fontWeight: 600 }}
-                      />
-                      {item.category && (
-                        <Chip
-                          label={item.category}
-                          size="small"
-                          variant="outlined"
-                          color={getCategoryColor(item.category)}
-                        />
-                      )}
-                    </Box>
-                    {item.isInternal && (
-                      <Chip
-                        icon={<CalendarIcon />}
-                        label="Planning"
-                        size="small"
-                        color="primary"
                         variant="outlined"
+                        color={getCategoryColor(item.category)}
+                        sx={{ height: 20, fontSize: '0.7rem' }}
                       />
                     )}
                   </Box>
 
                   <Typography
-                    variant="h6"
+                    variant="subtitle2"
                     fontWeight={600}
                     sx={{
-                      mb: 1.5,
-                      lineHeight: 1.4,
+                      mb: 1,
+                      lineHeight: 1.3,
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
                       WebkitBoxOrient: 'vertical',
                       overflow: 'hidden',
+                      fontSize: '0.875rem',
                     }}
                   >
                     {item.title}
@@ -281,16 +456,16 @@ function NewsPage() {
 
                   {item.description && (
                     <Typography
-                      variant="body2"
+                      variant="caption"
                       color="text.secondary"
                       sx={{
-                        mb: 2,
+                        mb: 1.5,
                         flex: 1,
                         display: '-webkit-box',
-                        WebkitLineClamp: 3,
+                        WebkitLineClamp: 2,
                         WebkitBoxOrient: 'vertical',
                         overflow: 'hidden',
-                        lineHeight: 1.6,
+                        lineHeight: 1.4,
                       }}
                     >
                       {item.description}
@@ -298,18 +473,9 @@ function NewsPage() {
                   )}
 
                   <Box display="flex" justifyContent="space-between" alignItems="center" mt="auto">
-                    <Box>
-                      {item.publishedAt && (
-                        <Typography variant="caption" color="text.secondary">
-                          {format(parseISO(item.publishedAt), 'MMM dd, yyyy')}
-                        </Typography>
-                      )}
-                      {item.author && (
-                        <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                          • {item.author}
-                        </Typography>
-                      )}
-                    </Box>
+                    <Typography variant="caption" color="text.secondary">
+                      {item.publishedAt ? format(parseISO(item.publishedAt), 'MMM dd') : ''}
+                    </Typography>
                     {item.url && (
                       <Link
                         href={item.url}
@@ -321,15 +487,14 @@ function NewsPage() {
                           gap: 0.5,
                           textDecoration: 'none',
                           color: 'primary.main',
+                          fontSize: '0.75rem',
                           '&:hover': {
                             textDecoration: 'underline',
                           },
                         }}
                       >
-                        <Typography variant="caption" fontWeight={600}>
-                          Read more
-                        </Typography>
-                        <OpenInNewIcon sx={{ fontSize: 14 }} />
+                        Read
+                        <OpenInNewIcon sx={{ fontSize: 12 }} />
                       </Link>
                     )}
                   </Box>

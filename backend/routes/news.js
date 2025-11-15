@@ -5,6 +5,7 @@ const { getDb } = require('../database/init');
 const { parseISO, format, isAfter, isBefore, addDays, startOfDay, differenceInDays } = require('date-fns');
 
 // Keywords for news that could impact planning, features, or team availability
+// This is a general list - users can add specific keywords via stories/epics
 const RELEVANT_KEYWORDS = [
   // Holidays & Public Events
   'public holiday',
@@ -30,15 +31,20 @@ const RELEVANT_KEYWORDS = [
   'alert',
   'warning',
   
-  // Tech News & Security
+  // Security & Cyber
   'security breach',
   'data breach',
   'cyber attack',
   'vulnerability',
   'zero-day',
+  
+  // Service Disruptions
   'outage',
   'downtime',
   'service disruption',
+  'cloud outage',
+  
+  // Technology Changes
   'API change',
   'deprecation',
   'breaking change',
@@ -56,9 +62,12 @@ const RELEVANT_KEYWORDS = [
   'compliance',
   'GDPR',
   'privacy law',
+  'economic',
+  'market',
+  'trade',
+  'tariff',
   
   // Infrastructure & Services
-  'cloud outage',
   'AWS',
   'Azure',
   'Google Cloud',
@@ -75,6 +84,12 @@ const RELEVANT_KEYWORDS = [
   'strike',
   'labor',
   'union',
+  
+  // General Business & Economy
+  'business news',
+  'economic news',
+  'market news',
+  'industry news',
 ];
 
 // Helper function to get locations from config
@@ -108,34 +123,83 @@ function getLocationsFromConfig(db) {
   });
 }
 
+// Get keywords from stories and epics for news search
+async function getKeywordsFromStoriesAndEpics(db) {
+  return new Promise((resolve) => {
+    if (!db) {
+      resolve([]);
+      return;
+    }
+    
+    const keywords = new Set();
+    
+    // Get keywords from stories
+    db.all("SELECT keywords FROM stories WHERE keywords IS NOT NULL AND keywords != ''", [], (err, stories) => {
+      if (!err && stories) {
+        stories.forEach(story => {
+          if (story.keywords) {
+            // Split by comma, semicolon, or newline
+            const storyKeywords = story.keywords.split(/[,;\n]/).map(k => k.trim()).filter(k => k.length > 0);
+            storyKeywords.forEach(k => keywords.add(k.toLowerCase()));
+          }
+        });
+      }
+      
+      // Get keywords from epics
+      db.all("SELECT keywords FROM epics WHERE keywords IS NOT NULL AND keywords != ''", [], (epicErr, epics) => {
+        if (!epicErr && epics) {
+          epics.forEach(epic => {
+            if (epic.keywords) {
+              const epicKeywords = epic.keywords.split(/[,;\n]/).map(k => k.trim()).filter(k => k.length > 0);
+              epicKeywords.forEach(k => keywords.add(k.toLowerCase()));
+            }
+          });
+        }
+        
+        const keywordArray = Array.from(keywords);
+        console.log(`Found ${keywordArray.length} unique keywords from stories/epics:`, keywordArray.slice(0, 10));
+        resolve(keywordArray);
+      });
+    });
+  });
+}
+
 // News sources configuration
 const NEWS_SOURCES = [
   {
     name: 'NewsAPI',
     enabled: process.env.NEWS_API_KEY ? true : false,
-    fetch: async (locations = []) => {
+    fetch: async (locations = [], keywords = [], userKeywords = []) => {
       if (!process.env.NEWS_API_KEY) return [];
       
       try {
-        // Fetch news that could impact planning and features
+        // Start with general news queries - users can add specific keywords via stories/epics
         const queries = [
-          'technology news',
-          'software security',
-          'cyber attack',
-          'public holiday',
-          'natural disaster',
-          'tech outage',
-          'API deprecation',
+          'business news',
+          'economic news',
+          'industry news',
         ];
         
-        // Add location-specific queries if locations are configured
+        // Add location-specific general news if locations are configured
         if (locations && locations.length > 0) {
           locations.forEach(location => {
-            queries.push(`${location} technology`);
             queries.push(`${location} news`);
+            queries.push(`${location} business`);
+            queries.push(`${location} economy`);
+            queries.push(`${location} technology`);
             queries.push(`${location} holiday`);
             queries.push(`${location} disaster`);
             queries.push(`${location} outage`);
+          });
+        }
+        
+        // Add keyword-specific queries (limit to top 10 to avoid too many API calls)
+        if (keywords && keywords.length > 0) {
+          const topKeywords = keywords.slice(0, 10);
+          topKeywords.forEach(keyword => {
+            if (keyword.length > 2) { // Only add meaningful keywords
+              queries.push(keyword);
+            }
           });
         }
         
@@ -163,7 +227,7 @@ const NEWS_SOURCES = [
                 author: article.author || article.source?.name || 'Unknown',
                 imageUrl: article.urlToImage || article.image || null,
                 category: getNewsCategory(article.title + ' ' + (article.description || '')),
-                relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || '')),
+                relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || ''), userKeywords),
               })));
             }
           } catch (err) {
@@ -585,12 +649,22 @@ const NEWS_SOURCES = [
 ];
 
 // Calculate relevance score based on keywords
-function calculateRelevanceScore(text) {
+// Higher scores for items that match user-defined keywords from stories/epics
+function calculateRelevanceScore(text, userKeywords = []) {
   if (!text) return 0;
   
   const lowerText = text.toLowerCase();
   let score = 0;
   
+  // User-defined keywords from stories/epics get highest priority
+  userKeywords.forEach(keyword => {
+    const keywordLower = keyword.toLowerCase();
+    if (lowerText.includes(keywordLower)) {
+      score += 10; // High priority for user-defined keywords
+    }
+  });
+  
+  // Then check against default relevant keywords
   RELEVANT_KEYWORDS.forEach(keyword => {
     const keywordLower = keyword.toLowerCase();
     if (lowerText.includes(keywordLower)) {
@@ -731,11 +805,20 @@ router.get('/', async (req, res) => {
       return res.status(500).json({ error: 'Database not available' });
     }
     
+    // Get query parameters
+    const { location: locationFilter, keywords: keywordsFilter } = req.query;
+    
     // Fetch locations from config
     const locations = await getLocationsFromConfig(db);
     if (locations.length > 0) {
       console.log(`Using locations for news filtering: ${locations.join(', ')}`);
     }
+    
+    // Get keywords from stories and epics
+    const storyEpicKeywords = await getKeywordsFromStoriesAndEpics(db);
+    
+    // Combine with default keywords
+    const allKeywords = [...RELEVANT_KEYWORDS, ...storyEpicKeywords];
     
     const allNews = [];
     const sourceResults = {};
@@ -746,9 +829,9 @@ router.get('/', async (req, res) => {
     
     const sourcePromises = enabledSources.map(async (source) => {
       try {
-        // Pass locations to NewsAPI source, other sources don't need it
+        // Pass locations, keywords, and user keywords to NewsAPI source
         const result = source.name === 'NewsAPI' 
-          ? await source.fetch(locations)
+          ? await source.fetch(locationFilter ? [locationFilter] : locations, allKeywords, storyEpicKeywords)
           : await source.fetch();
         const count = Array.isArray(result) ? result.length : 0;
         sourceResults[source.name] = { success: true, count };
@@ -796,8 +879,29 @@ router.get('/', async (req, res) => {
     
     console.log(`Valid news items: ${validNews.length}`);
     
+    // Filter by location if specified
+    let locationFilteredNews = validNews;
+    if (locationFilter) {
+      locationFilteredNews = validNews.filter(item => {
+        const text = `${item.title} ${item.description || ''}`.toLowerCase();
+        return text.includes(locationFilter.toLowerCase());
+      });
+      console.log(`Location-filtered news items: ${locationFilteredNews.length}`);
+    }
+    
+    // Filter by keywords if specified
+    let keywordFilteredNews = locationFilteredNews;
+    if (keywordsFilter) {
+      const keywordArray = keywordsFilter.split(',').map(k => k.trim().toLowerCase()).filter(k => k.length > 0);
+      keywordFilteredNews = locationFilteredNews.filter(item => {
+        const text = `${item.title} ${item.description || ''}`.toLowerCase();
+        return keywordArray.some(keyword => text.includes(keyword));
+      });
+      console.log(`Keyword-filtered news items: ${keywordFilteredNews.length}`);
+    }
+    
     // Sort by relevance score and date
-    validNews.sort((a, b) => {
+    keywordFilteredNews.sort((a, b) => {
       const scoreA = a.relevanceScore || 0;
       const scoreB = b.relevanceScore || 0;
       if (scoreB !== scoreA) {
@@ -816,7 +920,7 @@ router.get('/', async (req, res) => {
     const uniqueNews = [];
     const seenTitles = new Set();
     
-    for (const item of validNews) {
+    for (const item of keywordFilteredNews) {
       const titleKey = item.title.toLowerCase().substring(0, 50).trim();
       if (titleKey && !seenTitles.has(titleKey)) {
         seenTitles.add(titleKey);
@@ -836,6 +940,108 @@ router.get('/', async (req, res) => {
     console.error('Error fetching news:', error);
     console.error('Error stack:', error.stack);
     res.status(500).json({ error: 'Failed to fetch news', details: error.message });
+  }
+});
+
+// Get news briefing (summary of top news)
+router.get('/briefing', async (req, res) => {
+  try {
+    const db = getDb();
+    if (!db) {
+      return res.status(500).json({ error: 'Database not available' });
+    }
+    
+    // Fetch all news
+    const locations = await getLocationsFromConfig(db);
+    const storyEpicKeywords = await getKeywordsFromStoriesAndEpics(db);
+    const allKeywords = [...RELEVANT_KEYWORDS, ...storyEpicKeywords];
+    
+    const allNews = [];
+    const enabledSources = NEWS_SOURCES.filter(source => source.enabled);
+    
+    const sourcePromises = enabledSources.map(async (source) => {
+      try {
+        const result = source.name === 'NewsAPI' 
+          ? await source.fetch(locations, allKeywords, storyEpicKeywords)
+          : await source.fetch();
+        return result || [];
+      } catch (err) {
+        return [];
+      }
+    });
+    
+    const externalNews = await Promise.all(sourcePromises);
+    const flattened = externalNews.flat().filter(item => item && item.title);
+    allNews.push(...flattened);
+    
+    // Get planning news
+    try {
+      const planningNews = await getPlanningNews(db);
+      if (Array.isArray(planningNews)) {
+        allNews.push(...planningNews.filter(item => item && item.title));
+      }
+    } catch (err) {
+      // Continue
+    }
+    
+    // Filter valid news
+    const validNews = allNews.filter(item => 
+      item && item.title && typeof item.title === 'string' && item.title.trim().length > 0
+    );
+    
+    // Calculate relevance scores with user keywords
+    validNews.forEach(item => {
+      if (!item.relevanceScore) {
+        item.relevanceScore = calculateRelevanceScore(`${item.title} ${item.description || ''}`, storyEpicKeywords);
+      }
+    });
+    
+    // Sort by relevance
+    validNews.sort((a, b) => {
+      const scoreA = a.relevanceScore || 0;
+      const scoreB = b.relevanceScore || 0;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      try {
+        const dateA = a.publishedAt ? new Date(a.publishedAt) : new Date(0);
+        const dateB = b.publishedAt ? new Date(b.publishedAt) : new Date(0);
+        return dateB - dateA;
+      } catch {
+        return 0;
+      }
+    });
+    
+    // Get top 5 most relevant news
+    const topNews = validNews.slice(0, 5);
+    
+    // Group by category
+    const byCategory = {};
+    topNews.forEach(item => {
+      const category = item.category || getNewsCategory(`${item.title} ${item.description || ''}`);
+      if (!byCategory[category]) {
+        byCategory[category] = [];
+      }
+      byCategory[category].push(item);
+    });
+    
+    // Create briefing summary
+    const briefing = {
+      summary: `Today's briefing: ${topNews.length} key updates across ${Object.keys(byCategory).length} categories`,
+      topNews: topNews.map(item => ({
+        title: item.title,
+        category: item.category || getNewsCategory(`${item.title} ${item.description || ''}`),
+        source: item.source,
+        relevanceScore: item.relevanceScore || 0,
+        publishedAt: item.publishedAt,
+      })),
+      byCategory,
+      totalNews: validNews.length,
+      timestamp: new Date().toISOString(),
+    };
+    
+    res.json(briefing);
+  } catch (error) {
+    console.error('Error generating briefing:', error);
+    res.status(500).json({ error: 'Failed to generate briefing', details: error.message });
   }
 });
 

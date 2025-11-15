@@ -34,7 +34,7 @@ router.get('/:id', (req, res) => {
 // Create epic
 router.post('/', (req, res) => {
   const db = getDb();
-  const { name, description, priority, startDate, endDate, status } = req.body;
+  const { name, description, priority, startDate, endDate, status, keywords } = req.body;
   
   if (!name) {
     res.status(400).json({ error: 'Missing required fields' });
@@ -44,8 +44,8 @@ router.post('/', (req, res) => {
   const id = uuidv4();
   
   db.run(
-    "INSERT INTO epics (id, name, description, priority, startDate, endDate, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [id, name, description || null, priority || 3, startDate || null, endDate || null, status || 'planned'],
+    "INSERT INTO epics (id, name, description, priority, startDate, endDate, status, keywords) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [id, name, description || null, priority || 3, startDate || null, endDate || null, status || 'planned', keywords || null],
     function(err) {
       if (err) {
         res.status(500).json({ error: err.message });
@@ -61,13 +61,13 @@ router.post('/', (req, res) => {
 // Update epic
 router.put('/:id', (req, res) => {
   const db = getDb();
-  const { name, description, priority, startDate, endDate, status } = req.body;
+  const { name, description, priority, startDate, endDate, status, keywords } = req.body;
   
   db.run(
     `UPDATE epics 
-     SET name = ?, description = ?, priority = ?, startDate = ?, endDate = ?, status = ?, updatedAt = CURRENT_TIMESTAMP
+     SET name = ?, description = ?, priority = ?, startDate = ?, endDate = ?, status = ?, keywords = ?, updatedAt = CURRENT_TIMESTAMP
      WHERE id = ?`,
-    [name, description, priority, startDate, endDate, status, req.params.id],
+    [name, description, priority, startDate, endDate, status, keywords !== undefined ? keywords : null, req.params.id],
     function(err) {
       if (err) {
         res.status(500).json({ error: err.message });

@@ -203,40 +203,46 @@ async function calculateAllocatedHours(employeeId, iterationId) {
               continue;
             }
             
-            if (story.spansIterations && story.estimatedHours) {
-              // Spanned task - calculate proportional hours for this iteration
+            if (story.estimatedHours) {
+              // Check if story extends beyond iteration boundaries
+              // If story starts before iteration or ends after iteration, calculate proportional hours
+              const storyStartsBeforeIter = storyStart < iterStart;
+              const storyEndsAfterIter = storyEnd > iterEnd;
+              const needsProportionalCalc = story.spansIterations || storyStartsBeforeIter || storyEndsAfterIter;
               
-              // Calculate working days in story period
-              const weekendDays = await getWeekendDays();
-              const holidays = await getHolidays(format(storyStart, 'yyyy-MM-dd'), format(storyEnd, 'yyyy-MM-dd'));
-              const leaves = await getEmployeeLeaves(employeeId, format(storyStart, 'yyyy-MM-dd'), format(storyEnd, 'yyyy-MM-dd'));
-              
-              const allStoryDays = eachDayOfInterval({ start: storyStart, end: storyEnd });
-              let totalStoryWorkingDays = 0;
-              let iterationWorkingDays = 0;
-              
-              allStoryDays.forEach(day => {
-                const isWorking = !isWeekendDay(day, weekendDays) && 
-                                  !isHoliday(day, holidays) && 
-                                  !isOnLeave(day, leaves);
+              if (needsProportionalCalc) {
+                // Calculate proportional hours based on working days within iteration
+                const weekendDays = await getWeekendDays();
+                const holidays = await getHolidays(format(storyStart, 'yyyy-MM-dd'), format(storyEnd, 'yyyy-MM-dd'));
+                const leaves = await getEmployeeLeaves(employeeId, format(storyStart, 'yyyy-MM-dd'), format(storyEnd, 'yyyy-MM-dd'));
                 
-                if (isWorking) {
-                  totalStoryWorkingDays++;
-                  // Check if this working day falls within this iteration
-                  if (day >= iterStart && day <= iterEnd) {
-                    iterationWorkingDays++;
+                const allStoryDays = eachDayOfInterval({ start: storyStart, end: storyEnd });
+                let totalStoryWorkingDays = 0;
+                let iterationWorkingDays = 0;
+                
+                allStoryDays.forEach(day => {
+                  const isWorking = !isWeekendDay(day, weekendDays) && 
+                                    !isHoliday(day, holidays) && 
+                                    !isOnLeave(day, leaves);
+                  
+                  if (isWorking) {
+                    totalStoryWorkingDays++;
+                    // Check if this working day falls within this iteration
+                    if (day >= iterStart && day <= iterEnd) {
+                      iterationWorkingDays++;
+                    }
                   }
+                });
+                
+                // Proportional allocation: (working days in iteration / total working days) * total hours
+                if (totalStoryWorkingDays > 0 && iterationWorkingDays > 0) {
+                  const proportionalHours = (iterationWorkingDays / totalStoryWorkingDays) * story.estimatedHours;
+                  totalAllocated += proportionalHours;
                 }
-              });
-              
-              // Proportional allocation: (working days in iteration / total working days) * total hours
-              if (totalStoryWorkingDays > 0 && iterationWorkingDays > 0) {
-                const proportionalHours = (iterationWorkingDays / totalStoryWorkingDays) * story.estimatedHours;
-                totalAllocated += proportionalHours;
+              } else {
+                // Story is completely within iteration - full hours count
+                totalAllocated += story.estimatedHours;
               }
-            } else if (story.estimatedHours) {
-              // Regular task - full hours count (dates already verified to overlap)
-              totalAllocated += story.estimatedHours;
             }
           }
           

@@ -168,7 +168,8 @@ export const insightsAPI = {
 
 // News
 export const newsAPI = {
-  getAll: () => api.get('/news'),
+  getAll: (params) => api.get('/news', { params }),
+  getBriefing: () => api.get('/news/briefing'),
 };
 
 // Database

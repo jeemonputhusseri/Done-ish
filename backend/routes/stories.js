@@ -60,7 +60,7 @@ router.get('/:id', (req, res) => {
 // Create story
 router.post('/', (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate, keywords } = req.body;
   
   if (!name) {
     res.status(400).json({ error: 'Missing required fields' });
@@ -115,12 +115,12 @@ router.post('/', (req, res) => {
       const id = uuidv4();
       
       db.run(
-        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate, keywords) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, epicId || null, name, description || null, storyPoints || null, priority || 3, status || 'backlog', 
          assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, iterationLocked ? 1 : 0, plannedStartDate || null,
          figmaReady ? 1 : 0, groomingComplete ? 1 : 0, solutioningComplete ? 1 : 0, needsTranslation ? 1 : 0,
-         translationRequestDate || null, translationExpectedDate || null, translationReceivedDate || null],
+         translationRequestDate || null, translationExpectedDate || null, translationReceivedDate || null, keywords || null],
         function(err) {
           if (err) {
             res.status(500).json({ error: err.message });
@@ -144,7 +144,7 @@ router.post('/', (req, res) => {
 // Update story
 router.put('/:id', async (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate, userId } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate, keywords, userId } = req.body;
   
   // Get old story to check if priority changed
   db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], async (err, oldStory) => {
@@ -415,7 +415,7 @@ router.put('/:id', async (req, res) => {
            spansIterations = ?, endIterationNumber = ?, plannedStartDate = ?, 
            figmaReady = ?, groomingComplete = ?, solutioningComplete = ?, needsTranslation = ?,
            translationRequestDate = ?, translationExpectedDate = ?, translationReceivedDate = ?,
-           updatedAt = CURRENT_TIMESTAMP
+           keywords = ?, updatedAt = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         epicId, name, description, storyPoints, priority, status, finalAssigneeId, finalIterationId, 
@@ -434,6 +434,7 @@ router.put('/:id', async (req, res) => {
         translationRequestDate !== undefined ? translationRequestDate : (oldStory.translationRequestDate || null),
         translationExpectedDate !== undefined ? translationExpectedDate : (oldStory.translationExpectedDate || null),
         translationReceivedDate !== undefined ? translationReceivedDate : (oldStory.translationReceivedDate || null),
+        keywords !== undefined ? keywords : (oldStory.keywords || null),
         req.params.id
       ],
       async function(err) {

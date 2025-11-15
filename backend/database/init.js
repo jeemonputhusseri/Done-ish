@@ -308,8 +308,33 @@ function initDatabase() {
                 }
               });
             }
+            if (!columnNames.includes('keywords')) {
+              database.run(`ALTER TABLE stories ADD COLUMN keywords TEXT`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding keywords column:', alterErr);
+                } else {
+                  console.log('Successfully added keywords column to stories table');
+                }
+              });
+            }
           }
         });
+      }
+    });
+
+    // Add keywords column to epics if it doesn't exist
+    database.all("PRAGMA table_info(epics)", (infoErr, columns) => {
+      if (!infoErr) {
+        const columnNames = columns.map(col => col.name);
+        if (!columnNames.includes('keywords')) {
+          database.run(`ALTER TABLE epics ADD COLUMN keywords TEXT`, (alterErr) => {
+            if (alterErr) {
+              console.error('Error adding keywords column to epics:', alterErr);
+            } else {
+              console.log('Successfully added keywords column to epics table');
+            }
+          });
+        }
       }
     });
 

@@ -252,6 +252,7 @@ function AdvancedPlanningPage() {
     startDate: '',
     endDate: '',
     status: 'planned',
+    keywords: '',
   });
   
   const [formData, setFormData] = useState({
@@ -272,6 +273,7 @@ function AdvancedPlanningPage() {
     translationRequestDate: null,
     translationExpectedDate: '',
     translationReceivedDate: '',
+    keywords: '',
   });
   
   // Overlap detection state
@@ -479,6 +481,7 @@ function AdvancedPlanningPage() {
         translationRequestDate: null, // Not used anymore
         translationExpectedDate: story.translationExpectedDate || (story.needsTranslation && story.endDate ? format(addDays(parseISO(story.endDate), 14), 'yyyy-MM-dd') : ''),
         translationReceivedDate: story.translationReceivedDate || '',
+        keywords: story.keywords || '',
       });
       // Load dependencies, notes, and activity history
       await Promise.all([
@@ -973,6 +976,7 @@ function AdvancedPlanningPage() {
           groomingComplete: formData.groomingComplete,
           solutioningComplete: formData.solutioningComplete,
           needsTranslation: formData.needsTranslation,
+          keywords: formData.keywords || null,
           userId: null, // TODO: Add user context
           translationRequestDate: null, // Not required anymore
           translationExpectedDate: finalTranslationExpectedDate || null,
@@ -2123,6 +2127,7 @@ function AdvancedPlanningPage() {
         startDate: epic.startDate || '',
         endDate: epic.endDate || '',
         status: epic.status,
+        keywords: epic.keywords || '',
       });
       await loadEpicDependencies(epic.id);
     } else {
@@ -2134,6 +2139,7 @@ function AdvancedPlanningPage() {
         startDate: '',
         endDate: '',
         status: 'planned',
+        keywords: '',
       });
       setEpicDependencies([]);
     }
@@ -3887,6 +3893,14 @@ function AdvancedPlanningPage() {
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   helperText="Provide detailed description of the story requirements"
                 />
+                <TextField
+                  fullWidth
+                  label="Keywords"
+                  value={formData.keywords || ''}
+                  onChange={(e) => setFormData({ ...formData, keywords: e.target.value })}
+                  helperText="Comma-separated keywords for news search (e.g., security, API, outage)"
+                  placeholder="e.g., security, API, outage, holiday"
+                />
               </Stack>
             )}
 
@@ -4533,6 +4547,14 @@ function AdvancedPlanningPage() {
                   value={epicFormData.description}
                   onChange={(e) => setEpicFormData({ ...epicFormData, description: e.target.value })}
                   helperText="Provide detailed description of the epic goals and scope"
+                />
+                <TextField
+                  fullWidth
+                  label="Keywords"
+                  value={epicFormData.keywords || ''}
+                  onChange={(e) => setEpicFormData({ ...epicFormData, keywords: e.target.value })}
+                  helperText="Comma-separated keywords for news search (e.g., security, API, outage)"
+                  placeholder="e.g., security, API, outage, holiday"
                 />
                 <Stack direction="row" spacing={2}>
                   <TextField
