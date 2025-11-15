@@ -269,7 +269,7 @@ function AdvancedPlanningPage() {
     groomingComplete: false,
     solutioningComplete: false,
     needsTranslation: false,
-    translationRequestDate: '',
+    translationRequestDate: null,
     translationExpectedDate: '',
     translationReceivedDate: '',
   });
@@ -476,8 +476,8 @@ function AdvancedPlanningPage() {
         groomingComplete: story.groomingComplete || false,
         solutioningComplete: story.solutioningComplete || false,
         needsTranslation: story.needsTranslation || false,
-        translationRequestDate: story.translationRequestDate || '',
-        translationExpectedDate: story.translationExpectedDate || '',
+        translationRequestDate: null, // Not used anymore
+        translationExpectedDate: story.translationExpectedDate || (story.needsTranslation && story.endDate ? format(addDays(parseISO(story.endDate), 14), 'yyyy-MM-dd') : ''),
         translationReceivedDate: story.translationReceivedDate || '',
       });
       // Load dependencies, notes, and activity history
@@ -486,6 +486,12 @@ function AdvancedPlanningPage() {
         loadStoryNotes(story.id),
         loadActivityHistory(story.id)
       ]);
+      
+      // Update translation expected date if needs translation and end date is available
+      if (story.needsTranslation && story.endDate && !story.translationExpectedDate) {
+        const expectedDate = format(addDays(parseISO(story.endDate), 14), 'yyyy-MM-dd');
+        setFormData(prev => ({ ...prev, translationExpectedDate: expectedDate }));
+      }
     } else {
       setEditing(null);
       setFormData({
@@ -503,7 +509,7 @@ function AdvancedPlanningPage() {
         groomingComplete: false,
         solutioningComplete: false,
         needsTranslation: false,
-        translationRequestDate: '',
+        translationRequestDate: null,
         translationExpectedDate: '',
         translationReceivedDate: '',
       });
@@ -860,6 +866,20 @@ function AdvancedPlanningPage() {
     setStoryDialogTab(0); // Reset to first tab
   };
 
+  // Update translation expected date when story end date changes
+  useEffect(() => {
+    if (editing && editing.needsTranslation && editing.endDate) {
+      const expectedDate = format(addDays(parseISO(editing.endDate), 14), 'yyyy-MM-dd');
+      setFormData(prev => {
+        // Only update if it's different from current value
+        if (prev.translationExpectedDate !== expectedDate) {
+          return { ...prev, translationExpectedDate: expectedDate };
+        }
+        return prev;
+      });
+    }
+  }, [editing?.endDate, editing?.needsTranslation]);
+
   const handleSubmit = async () => {
     try {
       setError(null);
@@ -926,6 +946,17 @@ function AdvancedPlanningPage() {
         iterationLocked: formData.iterationLocked || false,
       };
       
+      // Recalculate translation expected date if needs translation and end date is available
+      let finalTranslationExpectedDate = formData.translationExpectedDate;
+      if (formData.needsTranslation && (finalEndDate || editing?.endDate)) {
+        const storyEndDate = finalEndDate || editing.endDate;
+        if (storyEndDate) {
+          finalTranslationExpectedDate = format(addDays(parseISO(storyEndDate), 14), 'yyyy-MM-dd');
+        }
+      } else if (!formData.needsTranslation) {
+        finalTranslationExpectedDate = null;
+      }
+      
       if (editing) {
         await storiesAPI.update(editing.id, { 
           ...data, 
@@ -943,8 +974,8 @@ function AdvancedPlanningPage() {
           solutioningComplete: formData.solutioningComplete,
           needsTranslation: formData.needsTranslation,
           userId: null, // TODO: Add user context
-          translationRequestDate: formData.translationRequestDate || null,
-          translationExpectedDate: formData.translationExpectedDate || null,
+          translationRequestDate: null, // Not required anymore
+          translationExpectedDate: finalTranslationExpectedDate || null,
           translationReceivedDate: formData.translationReceivedDate || null,
         });
       } else {
@@ -2191,11 +2222,13 @@ function AdvancedPlanningPage() {
     };
     
     // Check translation status
+    // Calculate expected date from end date + 2 weeks if not set
+    const translationExpectedDate = story.translationExpectedDate || 
+      (story.needsTranslation && story.endDate ? format(addDays(parseISO(story.endDate), 14), 'yyyy-MM-dd') : null);
     const translationStatus = story.needsTranslation ? {
-      requested: !!story.translationRequestDate,
-      expected: story.translationExpectedDate,
+      expected: translationExpectedDate,
       received: !!story.translationReceivedDate,
-      isOverdue: story.translationExpectedDate && isAfter(new Date(), parseISO(story.translationExpectedDate)) && !story.translationReceivedDate,
+      isOverdue: translationExpectedDate && isAfter(new Date(), parseISO(translationExpectedDate)) && !story.translationReceivedDate,
     } : null;
     
     return (
@@ -2316,13 +2349,17 @@ function AdvancedPlanningPage() {
           )}
         </TableCell>
         <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: '200px' }}>
-          {story.startDay && story.endDay && story.startDate && story.endDate ? (
-            story.spansIterations && story.endIterationNumber && iteration ? (
-              `ITR${iteration.iterationNumber} D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
-            ) : story.spansIterations && story.endIterationNumber ? (
-              `ITR? D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+          {story.startDate && story.endDate ? (
+            story.startDay && story.endDay ? (
+              story.spansIterations && story.endIterationNumber && iteration ? (
+                `ITR${iteration.iterationNumber} D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+              ) : story.spansIterations && story.endIterationNumber ? (
+                `ITR? D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to ITR${story.endIterationNumber} D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+              ) : (
+                `D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+              )
             ) : (
-              `D${story.startDay} (${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) to D${story.endDay} (${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+              `${new Date(story.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${new Date(story.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
             )
           ) : '-'}
         </TableCell>
@@ -2383,10 +2420,13 @@ function AdvancedPlanningPage() {
   const getTranslationStatus = (story) => {
     if (!story.needsTranslation) return 'none';
     if (story.translationReceivedDate) return 'complete';
-    if (story.translationExpectedDate && isAfter(new Date(), parseISO(story.translationExpectedDate))) {
+    // Calculate expected date from end date + 2 weeks if not set
+    const expectedDate = story.translationExpectedDate || 
+      (story.endDate ? format(addDays(parseISO(story.endDate), 14), 'yyyy-MM-dd') : null);
+    if (expectedDate && isAfter(new Date(), parseISO(expectedDate))) {
       return 'overdue';
     }
-    if (story.translationRequestDate) return 'pending';
+    if (expectedDate) return 'pending';
     return 'needed';
   };
 
@@ -3913,12 +3953,17 @@ function AdvancedPlanningPage() {
                         checked={formData.needsTranslation}
                         onChange={(e) => {
                           const needsTranslation = e.target.checked;
-                          const today = format(new Date(), 'yyyy-MM-dd');
-                          const expectedDate = needsTranslation ? format(addDays(new Date(), 14), 'yyyy-MM-dd') : '';
+                          // Calculate expected date from story end date + 2 weeks
+                          let expectedDate = '';
+                          if (needsTranslation && editing?.endDate) {
+                            expectedDate = format(addDays(parseISO(editing.endDate), 14), 'yyyy-MM-dd');
+                          } else if (needsTranslation && formData.endDate) {
+                            expectedDate = format(addDays(parseISO(formData.endDate), 14), 'yyyy-MM-dd');
+                          }
                           setFormData({ 
                             ...formData, 
                             needsTranslation,
-                            translationRequestDate: needsTranslation ? today : '',
+                            translationRequestDate: null,
                             translationExpectedDate: expectedDate,
                           });
                         }}
@@ -3931,30 +3976,14 @@ function AdvancedPlanningPage() {
                     <Stack spacing={2}>
                       <TextField
                         fullWidth
-                        label="Translation Request Date"
-                        type="date"
-                        value={formData.translationRequestDate}
-                        onChange={(e) => {
-                          const requestDate = e.target.value;
-                          const expectedDate = requestDate ? format(addDays(parseISO(requestDate), 14), 'yyyy-MM-dd') : '';
-                          setFormData({ 
-                            ...formData, 
-                            translationRequestDate: requestDate,
-                            translationExpectedDate: expectedDate,
-                          });
-                        }}
-                        InputLabelProps={{ shrink: true }}
-                        size="small"
-                      />
-                      <TextField
-                        fullWidth
                         label="Translation Expected Date"
                         type="date"
                         value={formData.translationExpectedDate}
                         onChange={(e) => setFormData({ ...formData, translationExpectedDate: e.target.value })}
                         InputLabelProps={{ shrink: true }}
                         size="small"
-                        helperText="Auto-set to 2 weeks after request date"
+                        helperText="Auto-calculated as story end date + 2 weeks"
+                        disabled={!editing?.endDate && !formData.endDate}
                       />
                       <TextField
                         fullWidth
