@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useLayoutEffect } from 'react';
 import {
   Box,
   Button,
@@ -61,7 +61,12 @@ import LinearProgress from '@mui/material/LinearProgress';
 import InputAdornment from '@mui/material/InputAdornment';
 import * as XLSX from 'xlsx';
 import { getISOWeek, parseISO, eachDayOfInterval, format, differenceInCalendarDays, addDays, isAfter, isBefore } from 'date-fns';
-import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI, leavesAPI, holidaysAPI } from '../services/api';
+import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI, leavesAPI, holidaysAPI, analyticsAPI } from '../services/api';
+import GanttView from '../components/GanttView';
+import CapacityHeatmap from '../components/CapacityHeatmap';
+import TimelineIcon from '@mui/icons-material/Timeline';
+import TableChartIcon from '@mui/icons-material/TableChart';
+import AssessmentIcon from '@mui/icons-material/Assessment';
 
 // Status colors
 const epicStatusColors = {
@@ -100,6 +105,7 @@ function AdvancedPlanningPage() {
   const [sortBy, setSortBy] = useState(null);
   const [sortOrder, setSortOrder] = useState('asc');
   const [viewMode, setViewMode] = useState('stories'); // 'stories' or 'combined'
+  const [displayView, setDisplayView] = useState('table'); // 'table', 'gantt', 'capacity'
   const [expandedEpics, setExpandedEpics] = useState(new Set());
   const [replanDialogOpen, setReplanDialogOpen] = useState(false);
   const [pendingAutoAssign, setPendingAutoAssign] = useState(null);
@@ -192,13 +198,83 @@ function AdvancedPlanningPage() {
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
+  // Scroll position preservation with lock mechanism
+  const scrollPositionRef = useRef({ top: 0, left: 0 });
+  const scrollLockRef = useRef(false);
+  const scrollRestoreTimeoutRef = useRef(null);
+
+  // Lock scroll position during updates
+  const lockScroll = () => {
+    scrollPositionRef.current = {
+      top: window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop,
+      left: window.pageXOffset || document.documentElement.scrollLeft || document.body.scrollLeft,
+    };
+    scrollLockRef.current = true;
+    
+    // Prevent scroll during updates
+    const preventScroll = (e) => {
+      if (scrollLockRef.current) {
+        window.scrollTo(scrollPositionRef.current.left, scrollPositionRef.current.top);
+      }
+    };
+    
+    window.addEventListener('scroll', preventScroll, { passive: false });
+    
+    // Restore scroll after a short delay
+    if (scrollRestoreTimeoutRef.current) {
+      clearTimeout(scrollRestoreTimeoutRef.current);
+    }
+    
+    scrollRestoreTimeoutRef.current = setTimeout(() => {
+      scrollLockRef.current = false;
+      window.removeEventListener('scroll', preventScroll);
+      // Final scroll restoration
+      requestAnimationFrame(() => {
+        window.scrollTo({
+          left: scrollPositionRef.current.left,
+          top: scrollPositionRef.current.top,
+          behavior: 'instant'
+        });
+      });
+    }, 100);
+  };
+
+  // Restore scroll position synchronously before paint
+  useLayoutEffect(() => {
+    if (scrollLockRef.current) {
+      window.scrollTo({
+        left: scrollPositionRef.current.left,
+        top: scrollPositionRef.current.top,
+        behavior: 'instant'
+      });
+    }
+  });
+
+  // Save scroll position before any data updates
+  const saveScrollPosition = () => {
+    scrollPositionRef.current = {
+      top: window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop,
+      left: window.pageXOffset || document.documentElement.scrollLeft || document.body.scrollLeft,
+    };
+    lockScroll();
+  };
+
   useEffect(() => {
     fetchData();
   }, []);
 
-  const fetchData = async () => {
+  const fetchData = async (preserveScroll = false) => {
     try {
-      setLoading(true);
+      // Save scroll position if requested - do this BEFORE any state changes
+      if (preserveScroll) {
+        saveScrollPosition();
+      }
+      
+      // Don't set loading to true if preserving scroll - it causes re-render and scroll jump
+      if (!preserveScroll) {
+        setLoading(true);
+      }
+      
       const [storiesRes, epicsRes, employeesRes, leavesRes, holidaysRes] = await Promise.all([
         storiesAPI.getAll(),
         epicsAPI.getAll(),
@@ -206,6 +282,8 @@ function AdvancedPlanningPage() {
         leavesAPI.getAll(),
         holidaysAPI.getAll(),
       ]);
+      
+      // Update state in a batch to minimize re-renders
       setStories(storiesRes.data);
       setEpics(epicsRes.data);
       setEmployees(employeesRes.data);
@@ -229,7 +307,9 @@ function AdvancedPlanningPage() {
     } catch (error) {
       setError('Failed to fetch data');
     } finally {
-      setLoading(false);
+      if (!preserveScroll) {
+        setLoading(false);
+      }
     }
   };
   
@@ -478,6 +558,81 @@ function AdvancedPlanningPage() {
     setTimeout(() => setSuccessMessage(null), 3000);
   };
   
+  const handleStoryDateChange = async (storyId, newStartDate, newEndDate) => {
+    try {
+      // Save scroll position before update
+      saveScrollPosition();
+      
+      const story = stories.find(s => s.id === storyId);
+      if (!story) {
+        console.error('Story not found:', storyId);
+        return;
+      }
+
+      // Optimistically update local state first to prevent visual jump
+      setStories(prevStories => 
+        prevStories.map(s => 
+          s.id === storyId 
+            ? { ...s, startDate: newStartDate, endDate: newEndDate }
+            : s
+        )
+      );
+
+      // Prepare update payload - only send fields that need to be updated
+      // Don't spread entire story object as it may include undefined/null values that interfere
+      const updatePayload = {
+        epicId: story.epicId,
+        name: story.name,
+        description: story.description,
+        storyPoints: story.storyPoints,
+        priority: story.priority,
+        status: story.status,
+        assigneeId: story.assigneeId,
+        iterationId: story.iterationId,
+        taskType: story.taskType,
+        estimatedHours: story.estimatedHours,
+        assigneeLocked: story.assigneeLocked || false,
+        iterationLocked: story.iterationLocked || false,
+        startDate: newStartDate, // Explicitly set new dates
+        endDate: newEndDate,
+        // Clear day-based fields when updating date-based fields
+        startDay: null,
+        endDay: null,
+        spansIterations: story.spansIterations || 0,
+        endIterationNumber: story.endIterationNumber || null,
+        plannedStartDate: story.plannedStartDate || null,
+        figmaReady: story.figmaReady || false,
+        groomingComplete: story.groomingComplete || false,
+        solutioningComplete: story.solutioningComplete || false,
+        needsTranslation: story.needsTranslation || false,
+        translationRequestDate: story.translationRequestDate || null,
+        translationExpectedDate: story.translationExpectedDate || null,
+        translationReceivedDate: story.translationReceivedDate || null,
+        userId: null,
+      };
+
+      console.log('Updating story dates:', { storyId, newStartDate, newEndDate, updatePayload });
+
+      const response = await storiesAPI.update(storyId, updatePayload);
+      
+      console.log('Story update response:', response.data);
+
+      setSuccessMessage('Story dates updated successfully');
+      setTimeout(() => setSuccessMessage(null), 3000);
+      
+      // Refetch to ensure data consistency, preserving scroll
+      await fetchData(true); // Preserve scroll position
+      if (selectedPI || selectedIteration) {
+        await loadOverlaps();
+      }
+    } catch (error) {
+      console.error('Failed to update story dates:', error);
+      setError(error.response?.data?.error || 'Failed to update story dates');
+      // Revert optimistic update on error
+      await fetchData(true); // Preserve scroll position
+    }
+  };
+
   const handleBulkAutoAssign = async () => {
     if (selectedStories.size === 0) {
       setError('Please select at least one story to auto-assign');
@@ -2566,6 +2721,25 @@ function AdvancedPlanningPage() {
             <ToggleButton value="stories">Stories Only</ToggleButton>
             <ToggleButton value="combined">Combined View</ToggleButton>
           </ToggleButtonGroup>
+          <ToggleButtonGroup
+            value={displayView}
+            exclusive
+            onChange={(e, newView) => newView && setDisplayView(newView)}
+            size="small"
+          >
+            <ToggleButton value="table">
+              <TableChartIcon sx={{ mr: 0.5 }} fontSize="small" />
+              Table
+            </ToggleButton>
+            <ToggleButton value="gantt">
+              <TimelineIcon sx={{ mr: 0.5 }} fontSize="small" />
+              Gantt
+            </ToggleButton>
+            <ToggleButton value="capacity">
+              <AssessmentIcon sx={{ mr: 0.5 }} fontSize="small" />
+              Capacity
+            </ToggleButton>
+          </ToggleButtonGroup>
           <Button 
             variant="outlined" 
             size="small"
@@ -2764,19 +2938,50 @@ function AdvancedPlanningPage() {
         </Alert>
       )}
 
-      {viewMode === 'stories' ? (
-        <TableContainer component={Paper}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell padding="checkbox">
-                  <Checkbox
-                    indeterminate={selectedStories.size > 0 && selectedStories.size < filteredStories.length}
-                    checked={filteredStories.length > 0 && selectedStories.size === filteredStories.length}
-                    onChange={handleSelectAll}
-                  />
-                </TableCell>
-                <TableCell>Name</TableCell>
+      {/* Display View: Capacity Heatmap */}
+      {displayView === 'capacity' && (
+        <CapacityHeatmap
+          employees={employees}
+          iterations={iterations}
+          selectedPI={selectedPI}
+          selectedIteration={selectedIteration}
+          pis={pis}
+        />
+      )}
+
+      {/* Display View: Gantt Chart */}
+      {displayView === 'gantt' && (
+        <GanttView
+          stories={filteredStories}
+          epics={epics}
+          employees={employees}
+          iterations={iterations}
+          pis={pis}
+          selectedPI={selectedPI}
+          selectedIteration={selectedIteration}
+          onStoryDateChange={handleStoryDateChange}
+          onStoryClick={(story) => handleOpen(story)}
+          dependencies={dependencies}
+          overlaps={overlaps}
+        />
+      )}
+
+      {/* Display View: Table */}
+      {displayView === 'table' && (
+        <>
+          {viewMode === 'stories' ? (
+            <TableContainer component={Paper}>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell padding="checkbox">
+                      <Checkbox
+                        indeterminate={selectedStories.size > 0 && selectedStories.size < filteredStories.length}
+                        checked={filteredStories.length > 0 && selectedStories.size === filteredStories.length}
+                        onChange={handleSelectAll}
+                      />
+                    </TableCell>
+                    <TableCell>Name</TableCell>
                 <TableCell>
                   <TableSortLabel
                     active={sortBy === 'epic'}
@@ -2834,10 +3039,10 @@ function AdvancedPlanningPage() {
             </TableBody>
           </Table>
         </TableContainer>
-      ) : (
-        <TableContainer component={Paper}>
-          <Table>
-            <TableHead>
+          ) : (
+            <TableContainer component={Paper}>
+              <Table>
+                <TableHead>
               <TableRow>
                 <TableCell>Name</TableCell>
                 <TableCell>Description</TableCell>
@@ -3082,8 +3287,10 @@ function AdvancedPlanningPage() {
                 );
               })}
             </TableBody>
-          </Table>
-        </TableContainer>
+              </Table>
+            </TableContainer>
+          )}
+        </>
       )}
 
       <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>

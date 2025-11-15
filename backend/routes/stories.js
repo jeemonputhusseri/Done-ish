@@ -180,8 +180,9 @@ router.put('/:id', async (req, res) => {
     let finalIterationId = iterationId !== undefined ? iterationId : oldStory.iterationId;
     let finalStartDate = startDate !== undefined ? startDate : oldStory.startDate;
     let finalEndDate = endDate !== undefined ? endDate : oldStory.endDate;
-    let finalStartDay = startDay !== undefined ? startDay : oldStory.startDay;
-    let finalEndDay = endDay !== undefined ? endDay : oldStory.endDay;
+    // If startDate/endDate are being updated, clear day-based fields
+    let finalStartDay = (startDate !== undefined || endDate !== undefined) ? null : (startDay !== undefined ? startDay : oldStory.startDay);
+    let finalEndDay = (startDate !== undefined || endDate !== undefined) ? null : (endDay !== undefined ? endDay : oldStory.endDay);
     let finalSpansIterations = spansIterations !== undefined ? (spansIterations ? 1 : 0) : null;
     let finalEndIterationNumber = endIterationNumber !== undefined ? endIterationNumber : null;
     
@@ -392,6 +393,8 @@ router.put('/:id', async (req, res) => {
       { name: 'iterationId', old: oldStory.iterationId, new: finalIterationId },
       { name: 'taskType', old: oldStory.taskType, new: taskType },
       { name: 'estimatedHours', old: oldStory.estimatedHours, new: estimatedHours },
+      { name: 'startDate', old: oldStory.startDate, new: finalStartDate },
+      { name: 'endDate', old: oldStory.endDate, new: finalEndDate },
       { name: 'figmaReady', old: oldStory.figmaReady, new: figmaReady !== undefined ? (figmaReady ? 1 : 0) : oldStory.figmaReady },
       { name: 'groomingComplete', old: oldStory.groomingComplete, new: groomingComplete !== undefined ? (groomingComplete ? 1 : 0) : oldStory.groomingComplete },
       { name: 'solutioningComplete', old: oldStory.solutioningComplete, new: solutioningComplete !== undefined ? (solutioningComplete ? 1 : 0) : oldStory.solutioningComplete },
@@ -435,13 +438,17 @@ router.put('/:id', async (req, res) => {
       ],
       async function(err) {
         if (err) {
+          console.error('Database update error:', err);
           res.status(500).json({ error: err.message });
           return;
         }
         if (this.changes === 0) {
-          res.status(404).json({ error: 'Story not found' });
+          console.warn('No rows updated for story:', req.params.id);
+          res.status(404).json({ error: 'Story not found or no changes made' });
           return;
         }
+        
+        console.log(`Story ${req.params.id} updated successfully. Changes: ${this.changes}`);
         
         // Trigger replanning if priority changed
         if (priorityChanged && employeeId && piId) {
@@ -461,7 +468,19 @@ router.put('/:id', async (req, res) => {
           }
         }
 
+        // Return updated story
         db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], (err, row) => {
+          if (err) {
+            console.error('Error fetching updated story:', err);
+            res.status(500).json({ error: 'Failed to fetch updated story' });
+            return;
+          }
+          if (!row) {
+            console.error('Updated story not found:', req.params.id);
+            res.status(404).json({ error: 'Updated story not found' });
+            return;
+          }
+          console.log('Returning updated story:', row.id, 'startDate:', row.startDate, 'endDate:', row.endDate);
           res.json(row);
         });
       }
