@@ -60,7 +60,7 @@ router.get('/:id', (req, res) => {
 // Create story
 router.post('/', (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate } = req.body;
   
   if (!name) {
     res.status(400).json({ error: 'Missing required fields' });
@@ -115,10 +115,12 @@ router.post('/', (req, res) => {
       const id = uuidv4();
       
       db.run(
-        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate) 
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO stories (id, epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, epicId || null, name, description || null, storyPoints || null, priority || 3, status || 'backlog', 
-         assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, iterationLocked ? 1 : 0, plannedStartDate || null],
+         assigneeId || null, iterationId || null, taskType || 'development', estimatedHours || null, assigneeLocked ? 1 : 0, iterationLocked ? 1 : 0, plannedStartDate || null,
+         figmaReady ? 1 : 0, groomingComplete ? 1 : 0, solutioningComplete ? 1 : 0, needsTranslation ? 1 : 0,
+         translationRequestDate || null, translationExpectedDate || null, translationReceivedDate || null],
         function(err) {
           if (err) {
             res.status(500).json({ error: err.message });
@@ -142,7 +144,7 @@ router.post('/', (req, res) => {
 // Update story
 router.put('/:id', async (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate } = req.body;
   
   // Get old story to check if priority changed
   db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], async (err, oldStory) => {
@@ -384,7 +386,10 @@ router.put('/:id', async (req, res) => {
        SET epicId = ?, name = ?, description = ?, storyPoints = ?, priority = ?, status = ?, 
            assigneeId = ?, iterationId = ?, taskType = ?, estimatedHours = ?, assigneeLocked = ?, iterationLocked = ?, 
            startDate = ?, endDate = ?, startDay = ?, endDay = ?, 
-           spansIterations = ?, endIterationNumber = ?, plannedStartDate = ?, updatedAt = CURRENT_TIMESTAMP
+           spansIterations = ?, endIterationNumber = ?, plannedStartDate = ?, 
+           figmaReady = ?, groomingComplete = ?, solutioningComplete = ?, needsTranslation = ?,
+           translationRequestDate = ?, translationExpectedDate = ?, translationReceivedDate = ?,
+           updatedAt = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         epicId, name, description, storyPoints, priority, status, finalAssigneeId, finalIterationId, 
@@ -396,6 +401,13 @@ router.put('/:id', async (req, res) => {
         finalSpansIterations !== null ? finalSpansIterations : (oldStory.spansIterations || 0),
         finalEndIterationNumber !== null ? finalEndIterationNumber : (oldStory.endIterationNumber || null),
         plannedStartDate !== undefined ? plannedStartDate : oldStory.plannedStartDate,
+        figmaReady !== undefined ? (figmaReady ? 1 : 0) : (oldStory.figmaReady || 0),
+        groomingComplete !== undefined ? (groomingComplete ? 1 : 0) : (oldStory.groomingComplete || 0),
+        solutioningComplete !== undefined ? (solutioningComplete ? 1 : 0) : (oldStory.solutioningComplete || 0),
+        needsTranslation !== undefined ? (needsTranslation ? 1 : 0) : (oldStory.needsTranslation || 0),
+        translationRequestDate !== undefined ? translationRequestDate : (oldStory.translationRequestDate || null),
+        translationExpectedDate !== undefined ? translationExpectedDate : (oldStory.translationExpectedDate || null),
+        translationReceivedDate !== undefined ? translationReceivedDate : (oldStory.translationReceivedDate || null),
         req.params.id
       ],
       async function(err) {
@@ -612,6 +624,89 @@ router.post('/:id/epic-dependencies', (req, res) => {
       res.status(201).json({ message: 'Epic dependency added' });
     }
   );
+});
+
+// Get overlap detection for stories
+router.get('/overlaps/detect', (req, res) => {
+  const db = getDb();
+  const { piId, iterationId } = req.query;
+  
+  let query = `
+    SELECT s.*, 
+           e.name as assigneeName,
+           i.iterationNumber,
+           i.piId
+    FROM stories s
+    LEFT JOIN employees e ON s.assigneeId = e.id
+    LEFT JOIN iterations i ON s.iterationId = i.id
+    WHERE s.status != 'backlog' AND s.status != 'completed'
+      AND s.assigneeId IS NOT NULL 
+      AND s.startDate IS NOT NULL 
+      AND s.endDate IS NOT NULL
+  `;
+  
+  const params = [];
+  if (piId) {
+    query += ' AND i.piId = ?';
+    params.push(piId);
+  }
+  if (iterationId) {
+    query += ' AND s.iterationId = ?';
+    params.push(iterationId);
+  }
+  
+  query += ' ORDER BY s.assigneeId, s.startDate';
+  
+  db.all(query, params, (err, stories) => {
+    if (err) {
+      res.status(500).json({ error: err.message });
+      return;
+    }
+    
+    // Detect overlaps
+    const overlaps = [];
+    const storyMap = new Map();
+    
+    // Group stories by assignee
+    stories.forEach(story => {
+      if (!storyMap.has(story.assigneeId)) {
+        storyMap.set(story.assigneeId, []);
+      }
+      storyMap.get(story.assigneeId).push(story);
+    });
+    
+    // Check for overlaps within each assignee's stories
+    storyMap.forEach((assigneeStories, assigneeId) => {
+      for (let i = 0; i < assigneeStories.length; i++) {
+        for (let j = i + 1; j < assigneeStories.length; j++) {
+          const story1 = assigneeStories[i];
+          const story2 = assigneeStories[j];
+          
+          const start1 = parseISO(story1.startDate);
+          const end1 = parseISO(story1.endDate);
+          const start2 = parseISO(story2.startDate);
+          const end2 = parseISO(story2.endDate);
+          
+          // Check if date ranges overlap
+          if ((start1 <= end2 && start2 <= end1)) {
+            overlaps.push({
+              type: 'assignee',
+              assigneeId: assigneeId,
+              assigneeName: story1.assigneeName,
+              stories: [
+                { id: story1.id, name: story1.name, startDate: story1.startDate, endDate: story1.endDate, iterationNumber: story1.iterationNumber },
+                { id: story2.id, name: story2.name, startDate: story2.startDate, endDate: story2.endDate, iterationNumber: story2.iterationNumber }
+              ],
+              overlapStart: format(start1 > start2 ? start1 : start2, 'yyyy-MM-dd'),
+              overlapEnd: format(end1 < end2 ? end1 : end2, 'yyyy-MM-dd')
+            });
+          }
+        }
+      }
+    });
+    
+    res.json({ overlaps, totalStories: stories.length });
+  });
 });
 
 module.exports = router;

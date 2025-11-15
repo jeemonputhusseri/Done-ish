@@ -9,6 +9,7 @@ import Dashboard from './pages/Dashboard';
 import EmployeesPage from './pages/EmployeesPage';
 import PIPlanningPage from './pages/PIPlanningPage';
 import EpicsStoriesPage from './pages/EpicsStoriesPage';
+import AdvancedPlanningPage from './pages/AdvancedPlanningPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import LeavesHolidaysPage from './pages/LeavesHolidaysPage';
 import SettingsPage from './pages/SettingsPage';
@@ -324,6 +325,7 @@ function App() {
             <Route path="/pi-planning" element={<PIPlanningPage />} />
             <Route path="/epics" element={<EpicsStoriesPage />} />
             <Route path="/stories" element={<EpicsStoriesPage />} />
+            <Route path="/advanced-planning" element={<AdvancedPlanningPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/leaves-holidays" element={<LeavesHolidaysPage />} />
             <Route path="/news" element={<NewsPage />} />

@@ -20,6 +20,7 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import PeopleIcon from '@mui/icons-material/People';
 import ViewKanbanIcon from '@mui/icons-material/ViewKanban';
 import WorkIcon from '@mui/icons-material/Work';
+import TimelineIcon from '@mui/icons-material/Timeline';
 import ArticleIcon from '@mui/icons-material/Article';
 import AnalyticsIcon from '@mui/icons-material/Analytics';
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
@@ -33,6 +34,7 @@ const menuItems = [
   { text: 'Dashboard', icon: <DashboardIcon />, path: '/' },
   { text: 'PI Planning', icon: <ViewKanbanIcon />, path: '/pi-planning' },
   { text: 'Epics & Stories', icon: <WorkIcon />, path: '/epics' },
+  { text: 'Advanced Planning', icon: <TimelineIcon />, path: '/advanced-planning' },
   { text: 'Analytics', icon: <AnalyticsIcon />, path: '/analytics' },
   { text: 'News', icon: <NewspaperIcon />, path: '/news' },
   { text: 'Employees', icon: <PeopleIcon />, path: '/employees' },

@@ -236,6 +236,78 @@ function initDatabase() {
                 }
               });
             }
+            
+            // Task readiness fields
+            if (!columnNames.includes('figmaReady')) {
+              database.run(`ALTER TABLE stories ADD COLUMN figmaReady INTEGER DEFAULT 0`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding figmaReady column:', alterErr);
+                } else {
+                  console.log('Successfully added figmaReady column to stories table');
+                }
+              });
+            }
+            
+            if (!columnNames.includes('groomingComplete')) {
+              database.run(`ALTER TABLE stories ADD COLUMN groomingComplete INTEGER DEFAULT 0`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding groomingComplete column:', alterErr);
+                } else {
+                  console.log('Successfully added groomingComplete column to stories table');
+                }
+              });
+            }
+            
+            if (!columnNames.includes('solutioningComplete')) {
+              database.run(`ALTER TABLE stories ADD COLUMN solutioningComplete INTEGER DEFAULT 0`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding solutioningComplete column:', alterErr);
+                } else {
+                  console.log('Successfully added solutioningComplete column to stories table');
+                }
+              });
+            }
+            
+            // Translation tracking
+            if (!columnNames.includes('needsTranslation')) {
+              database.run(`ALTER TABLE stories ADD COLUMN needsTranslation INTEGER DEFAULT 0`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding needsTranslation column:', alterErr);
+                } else {
+                  console.log('Successfully added needsTranslation column to stories table');
+                }
+              });
+            }
+            
+            if (!columnNames.includes('translationRequestDate')) {
+              database.run(`ALTER TABLE stories ADD COLUMN translationRequestDate TEXT`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding translationRequestDate column:', alterErr);
+                } else {
+                  console.log('Successfully added translationRequestDate column to stories table');
+                }
+              });
+            }
+            
+            if (!columnNames.includes('translationExpectedDate')) {
+              database.run(`ALTER TABLE stories ADD COLUMN translationExpectedDate TEXT`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding translationExpectedDate column:', alterErr);
+                } else {
+                  console.log('Successfully added translationExpectedDate column to stories table');
+                }
+              });
+            }
+            
+            if (!columnNames.includes('translationReceivedDate')) {
+              database.run(`ALTER TABLE stories ADD COLUMN translationReceivedDate TEXT`, (alterErr) => {
+                if (alterErr) {
+                  console.error('Error adding translationReceivedDate column:', alterErr);
+                } else {
+                  console.log('Successfully added translationReceivedDate column to stories table');
+                }
+              });
+            }
           }
         });
       }
