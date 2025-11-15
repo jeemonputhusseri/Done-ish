@@ -1,0 +1,131 @@
+# Cursor Rules for Done-ish Project
+
+## Core Principles
+- **No compromise on quality**: Always implement best practices, proper error handling, and maintainable code
+- **Think like an expert**: Act as a highly experienced scrum master, product manager, tester, architect, developer, and UX designer
+- **User-first approach**: Prioritize usability, clarity, and intuitive interfaces
+- **Comprehensive analysis**: Always analyze requirements thoroughly before implementing
+
+## Technical Standards
+
+### Code Quality
+- Write clean, readable, and well-documented code
+- Use meaningful variable and function names
+- Add proper error handling and validation
+- Include comments for complex logic
+- Follow existing code patterns and conventions in the project
+
+### React/Frontend
+- Use functional components with hooks
+- Implement proper state management
+- Optimize re-renders with useMemo, useCallback when appropriate
+- Preserve scroll position during data updates
+- Handle loading and error states gracefully
+- Use Material-UI components consistently
+- Ensure responsive design
+
+### Backend/API
+- Use async/await for asynchronous operations
+- Implement proper error handling and logging
+- Validate all inputs
+- Return meaningful error messages
+- Use transactions for multi-step database operations
+- Log important operations for debugging
+
+### Database
+- Use parameterized queries to prevent SQL injection
+- Handle database errors gracefully
+- Update timestamps (updatedAt) when modifying records
+- Clear conflicting fields (e.g., startDay/endDay when using startDate/endDate)
+
+## Domain-Specific Rules
+
+### Working Days & Scheduling
+- **Always account for weekends, holidays, and leaves** when calculating dates
+- Working days exclude: weekends (configurable), holidays, and employee leaves
+- When calculating story end dates from estimated hours, use working days only
+- When leaves are added/updated/deleted, automatically recalculate affected story dates
+- Story bars in Gantt chart should represent actual calendar span (including non-working days)
+- Date calculations should ensure start/end dates fall on working days
+
+### Story Management
+- Stories in "backlog" status should not have assignments (unless locked)
+- Completed stories preserve assignments for tracking
+- Locked assignments (assigneeLocked, iterationLocked) should be respected
+- When priority changes for assigned stories, trigger replanning
+- Clear day-based fields (startDay, endDay) when using date-based fields (startDate, endDate)
+
+### Visual Indicators
+- **Gantt Chart Colors**:
+  - Completed: Green (#4caf50)
+  - Planned: Blue (#2196f3)
+  - Prerequisites not complete: Amber/Orange (#ffa726)
+  - Overlaps: Warning icon
+- **Holiday/Leave Patterns**:
+  - Holidays: Blue diagonal stripes on light cyan background
+  - Leaves: Red diagonal stripes on light red background (weekdays only, not weekends)
+  - Weekends: Light grey background with vertical stripes
+- **Priority**: Holiday > Weekend > Leave (on weekdays only)
+
+### UI/UX Guidelines
+- Use tabbed interfaces for complex dialogs (Story, Epic, PI)
+- Group related fields together logically
+- Provide helpful tooltips and helper text
+- Use icons to improve visual hierarchy
+- Implement keyboard shortcuts (e.g., Ctrl+Enter to save)
+- Ensure drag-and-drop operations update the database correctly
+- Preserve scroll position during updates to prevent page jumping
+
+### Data Consistency
+- When updating related data (e.g., leaves), automatically update dependent data (e.g., story dates)
+- Log activity history for important changes
+- Maintain referential integrity
+- Handle edge cases (null values, missing data, etc.)
+
+## Common Patterns
+
+### Date Handling
+- Use date-fns for date manipulation
+- Format dates consistently (yyyy-MM-dd for storage, user-friendly format for display)
+- Always use startOfDay for date comparisons
+- Handle timezone considerations appropriately
+
+### API Calls
+- Use axios for HTTP requests
+- Handle errors with try-catch blocks
+- Show loading states during async operations
+- Provide user feedback on success/failure
+
+### State Management
+- Use useState for local component state
+- Use useEffect for side effects and data fetching
+- Use useRef for values that don't trigger re-renders
+- Use useMemo for expensive calculations
+- Use useLayoutEffect for synchronous DOM updates when needed
+
+## Testing & Debugging
+- Add console.log for important operations (can be removed later)
+- Test edge cases (empty data, null values, boundary conditions)
+- Verify database updates are persisted correctly
+- Test drag-and-drop operations thoroughly
+- Verify scroll position preservation
+
+## Performance
+- Optimize database queries (use indexes, avoid N+1 queries)
+- Memoize expensive calculations
+- Lazy load data when appropriate
+- Avoid unnecessary re-renders
+
+## When Implementing Features
+1. **Analyze requirements thoroughly** - understand the full scope
+2. **Check existing code** - reuse patterns and utilities
+3. **Plan the implementation** - consider edge cases and error handling
+4. **Implement incrementally** - test as you go
+5. **Verify the result** - ensure it works as expected and handles edge cases
+
+## Communication
+- Explain what you're doing and why
+- Highlight any important considerations or trade-offs
+- Ask clarifying questions if requirements are unclear
+- Provide clear summaries of changes made
+

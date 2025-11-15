@@ -29,6 +29,13 @@ import {
   ToggleButtonGroup,
   Checkbox,
   FormControlLabel,
+  Tabs,
+  Tab,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Divider,
+  Stack,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
@@ -54,13 +61,19 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import ClearIcon from '@mui/icons-material/Clear';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import ArticleIcon from '@mui/icons-material/Article';
+import InfoIcon from '@mui/icons-material/Info';
+import AssignmentIcon from '@mui/icons-material/Assignment';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import HistoryIcon from '@mui/icons-material/History';
+import PersonIcon from '@mui/icons-material/Person';
+import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
 import Grid from '@mui/material/Grid';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import LinearProgress from '@mui/material/LinearProgress';
 import InputAdornment from '@mui/material/InputAdornment';
 import * as XLSX from 'xlsx';
-import { getISOWeek, parseISO, eachDayOfInterval, format, differenceInCalendarDays, addDays, isAfter, isBefore } from 'date-fns';
+import { getISOWeek, parseISO, eachDayOfInterval, format, differenceInCalendarDays, addDays, isAfter, isBefore, isWeekend, isEqual, startOfDay } from 'date-fns';
 import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI, leavesAPI, holidaysAPI, analyticsAPI } from '../services/api';
 import GanttView from '../components/GanttView';
 import CapacityHeatmap from '../components/CapacityHeatmap';
@@ -81,6 +94,107 @@ const storyStatusColors = {
   planned: 'warning',
   inProgress: 'primary',
   completed: 'success',
+};
+
+// Utility function to check if a date is a working day (not weekend, holiday, or leave)
+const isWorkingDay = (date, holidays = [], leaves = [], employeeId = null) => {
+  const dateStr = format(date, 'yyyy-MM-dd');
+  
+  // Check if weekend (Saturday = 6, Sunday = 0)
+  if (isWeekend(date)) {
+    return false;
+  }
+  
+  // Check if holiday
+  const isHoliday = holidays.some(h => {
+    const hDate = parseISO(h.date);
+    if (h.recurring) {
+      // Recurring holiday - check month and day
+      return format(hDate, 'MM-dd') === format(date, 'MM-dd');
+    }
+    return format(hDate, 'yyyy-MM-dd') === dateStr;
+  });
+  if (isHoliday) {
+    return false;
+  }
+  
+  // Check if employee is on leave
+  if (employeeId) {
+    const isOnLeave = leaves.some(leave => {
+      if (leave.employeeId !== employeeId) return false;
+      const leaveStart = parseISO(leave.startDate);
+      const leaveEnd = parseISO(leave.endDate);
+      return date >= startOfDay(leaveStart) && date <= startOfDay(leaveEnd);
+    });
+    if (isOnLeave) {
+      return false;
+    }
+  }
+  
+  return true;
+};
+
+// Find the next working day from a given date
+const findNextWorkingDay = (date, holidays = [], leaves = [], employeeId = null, maxDays = 30) => {
+  let currentDate = startOfDay(date);
+  let daysChecked = 0;
+  
+  while (daysChecked < maxDays) {
+    if (isWorkingDay(currentDate, holidays, leaves, employeeId)) {
+      return currentDate;
+    }
+    currentDate = addDays(currentDate, 1);
+    daysChecked++;
+  }
+  
+  return null; // No working day found within maxDays
+};
+
+// Calculate working days between two dates
+const calculateWorkingDays = (startDate, endDate, holidays = [], leaves = [], employeeId = null) => {
+  const start = startOfDay(parseISO(startDate));
+  const end = startOfDay(parseISO(endDate));
+  const allDays = eachDayOfInterval({ start, end });
+  
+  return allDays.filter(day => isWorkingDay(day, holidays, leaves, employeeId)).length;
+};
+
+// Calculate end date from start date and estimated hours
+const calculateEndDateFromHours = (startDate, estimatedHours, employeeDailyCapacity = 8, holidays = [], leaves = [], employeeId = null) => {
+  if (!estimatedHours || estimatedHours <= 0) {
+    return null;
+  }
+  
+  const daysNeeded = Math.ceil(estimatedHours / employeeDailyCapacity);
+  const start = startOfDay(parseISO(startDate));
+  
+  // Ensure start date is a working day
+  let currentDate = isWorkingDay(start, holidays, leaves, employeeId) 
+    ? start 
+    : findNextWorkingDay(start, holidays, leaves, employeeId);
+  
+  if (!currentDate) {
+    return null;
+  }
+  
+  // Count working days
+  let workingDaysCounted = 1; // Start date counts as day 1
+  let current = addDays(currentDate, 1);
+  
+  while (workingDaysCounted < daysNeeded) {
+    if (isWorkingDay(current, holidays, leaves, employeeId)) {
+      workingDaysCounted++;
+    }
+    current = addDays(current, 1);
+  }
+  
+  // Ensure end date is a working day (move back if needed)
+  current = addDays(current, -1);
+  while (!isWorkingDay(current, holidays, leaves, employeeId)) {
+    current = addDays(current, -1);
+  }
+  
+  return format(current, 'yyyy-MM-dd');
 };
 
 function AdvancedPlanningPage() {
@@ -105,7 +219,9 @@ function AdvancedPlanningPage() {
   const [sortBy, setSortBy] = useState(null);
   const [sortOrder, setSortOrder] = useState('asc');
   const [viewMode, setViewMode] = useState('stories'); // 'stories' or 'combined'
-  const [displayView, setDisplayView] = useState('table'); // 'table', 'gantt', 'capacity'
+  const [displayView, setDisplayView] = useState('gantt'); // 'table', 'gantt', 'capacity'
+  const [storyDialogTab, setStoryDialogTab] = useState(0); // Tab index for story dialog
+  const [epicDialogTab, setEpicDialogTab] = useState(0); // Tab index for epic dialog
   const [expandedEpics, setExpandedEpics] = useState(new Set());
   const [replanDialogOpen, setReplanDialogOpen] = useState(false);
   const [pendingAutoAssign, setPendingAutoAssign] = useState(null);
@@ -738,11 +854,63 @@ function AdvancedPlanningPage() {
     setOpen(false);
     setEditing(null);
     setError(null);
+    setStoryDialogTab(0); // Reset to first tab
   };
 
   const handleSubmit = async () => {
     try {
       setError(null);
+      
+      // Check if estimated hours changed and we need to recalculate dates
+      let finalStartDate = editing?.startDate;
+      let finalEndDate = editing?.endDate;
+      const estimatedHoursChanged = editing && formData.estimatedHours && 
+        parseFloat(formData.estimatedHours) !== parseFloat(editing.estimatedHours || 0);
+      
+      // If estimated hours changed and story has assignee and start date, recalculate end date
+      if (estimatedHoursChanged && formData.assigneeId && editing.startDate) {
+        const employee = employees.find(e => e.id === formData.assigneeId);
+        const employeeDailyCapacity = employee?.dailyCapacity || 8;
+        
+        // Get employee leaves
+        const employeeLeaves = leaves.filter(l => l.employeeId === formData.assigneeId);
+        
+        // Recalculate end date based on working days
+        const newEndDate = calculateEndDateFromHours(
+          editing.startDate,
+          parseFloat(formData.estimatedHours),
+          employeeDailyCapacity,
+          holidays,
+          employeeLeaves,
+          formData.assigneeId
+        );
+        
+        if (newEndDate) {
+          finalEndDate = newEndDate;
+          
+          // Ensure start date is a working day
+          const startDateObj = parseISO(editing.startDate);
+          if (!isWorkingDay(startDateObj, holidays, employeeLeaves, formData.assigneeId)) {
+            const adjustedStart = findNextWorkingDay(startDateObj, holidays, employeeLeaves, formData.assigneeId);
+            if (adjustedStart) {
+              finalStartDate = format(adjustedStart, 'yyyy-MM-dd');
+              // Recalculate end date from adjusted start
+              const recalculatedEnd = calculateEndDateFromHours(
+                finalStartDate,
+                parseFloat(formData.estimatedHours),
+                employeeDailyCapacity,
+                holidays,
+                employeeLeaves,
+                formData.assigneeId
+              );
+              if (recalculatedEnd) {
+                finalEndDate = recalculatedEnd;
+              }
+            }
+          }
+        }
+      }
+      
       const data = {
         ...formData,
         epicId: formData.epicId || null,
@@ -760,9 +928,9 @@ function AdvancedPlanningPage() {
           ...data, 
           assigneeLocked: editing.assigneeLocked || false,
           iterationLocked: editing.iterationLocked || false,
-          // Preserve date fields if not explicitly changed
-          startDate: editing.startDate,
-          endDate: editing.endDate,
+          // Use recalculated dates if estimated hours changed, otherwise preserve existing
+          startDate: finalStartDate || editing.startDate,
+          endDate: finalEndDate || editing.endDate,
           startDay: editing.startDay,
           endDay: editing.endDay,
           spansIterations: editing.spansIterations,
@@ -780,7 +948,7 @@ function AdvancedPlanningPage() {
         await storiesAPI.create(data);
       }
       handleClose();
-      await fetchData();
+      await fetchData(true); // Preserve scroll
       // Reload overlaps after update
       if (selectedPI || selectedIteration) {
         await loadOverlaps();
@@ -2046,7 +2214,7 @@ function AdvancedPlanningPage() {
         <TableCell sx={{ fontWeight: 600 }}>{story.name}</TableCell>
         {viewMode === 'stories' && <TableCell>{epic?.name || '-'}</TableCell>}
         {viewMode === 'stories' && (
-          <TableCell>
+          <TableCell sx={{ width: '100px', maxWidth: '100px' }}>
             {epic?.priority ? (
               <Chip label={`P${epic.priority}`} size="small" color="primary" variant="outlined" />
             ) : '-'}
@@ -2065,7 +2233,7 @@ function AdvancedPlanningPage() {
             />
           )}
         </TableCell>
-        <TableCell>
+        <TableCell sx={{ width: '120px', maxWidth: '120px' }}>
           <Box display="flex" alignItems="center" gap={0.5}>
             <Chip label={`P${story.priority}`} size="small" />
             {!isReady && (
@@ -2963,6 +3131,8 @@ function AdvancedPlanningPage() {
           onStoryClick={(story) => handleOpen(story)}
           dependencies={dependencies}
           overlaps={overlaps}
+          leaves={leaves}
+          holidays={holidays}
         />
       )}
 
@@ -2991,7 +3161,7 @@ function AdvancedPlanningPage() {
                     Epic
                   </TableSortLabel>
                 </TableCell>
-                <TableCell>Epic Priority</TableCell>
+                <TableCell sx={{ width: '100px', maxWidth: '100px' }}>Epic Priority</TableCell>
                 <TableCell>
                   <TableSortLabel
                     active={sortBy === 'estimatedHours'}
@@ -3001,7 +3171,7 @@ function AdvancedPlanningPage() {
                     Est (h)
                   </TableSortLabel>
                 </TableCell>
-                <TableCell>
+                <TableCell sx={{ width: '120px', maxWidth: '120px' }}>
                   <TableSortLabel
                     active={sortBy === 'priority'}
                     direction={sortBy === 'priority' ? sortOrder : 'asc'}
@@ -3293,297 +3463,400 @@ function AdvancedPlanningPage() {
         </>
       )}
 
-      <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
-        <DialogTitle>{editing ? 'Edit Story' : 'Add Story'}</DialogTitle>
-        <DialogContent>
-          <Box sx={{ pt: 2 }}>
-            <TextField
-              fullWidth
-              label="Name"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              margin="normal"
-              required
-            />
-            <TextField
-              fullWidth
-              label="Description"
-              multiline
-              rows={3}
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              margin="normal"
-            />
-            <FormControl fullWidth margin="normal">
-              <InputLabel>Epic</InputLabel>
-              <Select
-                value={formData.epicId}
-                onChange={(e) => setFormData({ ...formData, epicId: e.target.value })}
-                label="Epic"
-              >
-                <MenuItem value="">None</MenuItem>
-                {epics.map(epic => (
-                  <MenuItem key={epic.id} value={epic.id}>{epic.name}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              fullWidth
-              label="Story Points"
-              type="number"
-              value={formData.storyPoints}
-              onChange={(e) => setFormData({ ...formData, storyPoints: e.target.value })}
-              margin="normal"
-            />
-            <TextField
-              fullWidth
-              label="Priority"
-              type="number"
-              value={formData.priority}
-              onChange={(e) => setFormData({ ...formData, priority: parseInt(e.target.value) || 0 })}
-              margin="normal"
-              inputProps={{ min: 1 }}
-              required
-              helperText="Enter priority as an integer (lower number = higher priority)"
-            />
-            <TextField
-              fullWidth
-              select
-              label="Status"
-              value={formData.status}
-              onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-              margin="normal"
-            >
-              <MenuItem value="backlog">Backlog</MenuItem>
-              <MenuItem value="planned">Planned</MenuItem>
-              <MenuItem value="inProgress">In Progress</MenuItem>
-              <MenuItem value="completed">Completed</MenuItem>
-            </TextField>
-            <FormControl fullWidth margin="normal">
-              <InputLabel>Assignee</InputLabel>
-              <Select
-                value={formData.assigneeId}
-                onChange={(e) => setFormData({ ...formData, assigneeId: e.target.value })}
-                label="Assignee"
-              >
-                <MenuItem value="">Unassigned</MenuItem>
-                {employees.map(emp => (
-                  <MenuItem key={emp.id} value={emp.id}>{emp.name}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControl fullWidth margin="normal">
-              <InputLabel>Iteration</InputLabel>
-              <Select
-                value={formData.iterationId}
-                onChange={(e) => setFormData({ ...formData, iterationId: e.target.value })}
-                label="Iteration"
-              >
-                <MenuItem value="">Unassigned</MenuItem>
-                {iterations.map(iter => (
-                  <MenuItem key={iter.id} value={iter.id}>ITR{iter.iterationNumber}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              fullWidth
-              select
-              label="Task Type"
-              value={formData.taskType}
-              onChange={(e) => setFormData({ ...formData, taskType: e.target.value })}
-              margin="normal"
-            >
-              <MenuItem value="development">Development</MenuItem>
-              <MenuItem value="maintenance">Maintenance</MenuItem>
-              <MenuItem value="improvement">Improvement</MenuItem>
-            </TextField>
-            <TextField
-              fullWidth
-              label="Estimated Hours"
-              type="number"
-              value={formData.estimatedHours}
-              onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value })}
-              margin="normal"
-            />
-            
-            {/* Task Readiness Section */}
-            <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
-              <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <BuildIcon /> Task Readiness
-              </Typography>
-              <Box display="flex" flexDirection="column" gap={1}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={formData.figmaReady}
-                      onChange={(e) => setFormData({ ...formData, figmaReady: e.target.checked })}
-                    />
-                  }
-                  label={
-                    <Box display="flex" alignItems="center" gap={0.5}>
-                      <DesignServicesIcon fontSize="small" />
-                      <Typography variant="body2">Figma Ready</Typography>
-                    </Box>
-                  }
-                />
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={formData.groomingComplete}
-                      onChange={(e) => setFormData({ ...formData, groomingComplete: e.target.checked })}
-                    />
-                  }
-                  label={
-                    <Box display="flex" alignItems="center" gap={0.5}>
-                      <GroupIcon fontSize="small" />
-                      <Typography variant="body2">Grooming Complete</Typography>
-                    </Box>
-                  }
-                />
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={formData.solutioningComplete}
-                      onChange={(e) => setFormData({ ...formData, solutioningComplete: e.target.checked })}
-                    />
-                  }
-                  label={
-                    <Box display="flex" alignItems="center" gap={0.5}>
-                      <BuildIcon fontSize="small" />
-                      <Typography variant="body2">Solutioning Complete</Typography>
-                    </Box>
-                  }
-                />
-              </Box>
+      <Dialog 
+        open={open} 
+        onClose={handleClose} 
+        maxWidth="md" 
+        fullWidth
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            handleSubmit();
+          }
+        }}
+      >
+        <DialogTitle sx={{ pb: 1 }}>
+          <Box display="flex" alignItems="center" justifyContent="space-between">
+            <Box display="flex" alignItems="center" gap={1}>
+              <InfoIcon color="primary" />
+              <Typography variant="h6">{editing ? 'Edit Story' : 'Add Story'}</Typography>
             </Box>
-            
-            {/* Translation Tracking Section */}
-            <Box sx={{ mt: 2, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
-              <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <TranslateIcon /> Translation Tracking
-              </Typography>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={formData.needsTranslation}
-                    onChange={(e) => {
-                      const needsTranslation = e.target.checked;
-                      const today = format(new Date(), 'yyyy-MM-dd');
-                      const expectedDate = needsTranslation ? format(addDays(new Date(), 14), 'yyyy-MM-dd') : '';
-                      setFormData({ 
-                        ...formData, 
-                        needsTranslation,
-                        translationRequestDate: needsTranslation ? today : '',
-                        translationExpectedDate: expectedDate,
-                      });
-                    }}
-                  />
-                }
-                label={
-                  <Box display="flex" alignItems="center" gap={0.5}>
-                    <TranslateIcon fontSize="small" />
-                    <Typography variant="body2">Needs Translation (2 weeks lead time)</Typography>
-                  </Box>
-                }
-                sx={{ mb: 2 }}
-              />
-              {formData.needsTranslation && (
-                <Box display="flex" flexDirection="column" gap={2}>
-                  <TextField
-                    fullWidth
-                    label="Translation Request Date"
-                    type="date"
-                    value={formData.translationRequestDate}
-                    onChange={(e) => {
-                      const requestDate = e.target.value;
-                      const expectedDate = requestDate ? format(addDays(parseISO(requestDate), 14), 'yyyy-MM-dd') : '';
-                      setFormData({ 
-                        ...formData, 
-                        translationRequestDate: requestDate,
-                        translationExpectedDate: expectedDate,
-                      });
-                    }}
-                    InputLabelProps={{ shrink: true }}
-                    size="small"
-                  />
-                  <TextField
-                    fullWidth
-                    label="Translation Expected Date (Auto: +14 days)"
-                    type="date"
-                    value={formData.translationExpectedDate}
-                    onChange={(e) => setFormData({ ...formData, translationExpectedDate: e.target.value })}
-                    InputLabelProps={{ shrink: true }}
-                    size="small"
-                    helperText="Automatically set to 2 weeks after request date"
-                  />
-                  <TextField
-                    fullWidth
-                    label="Translation Received Date"
-                    type="date"
-                    value={formData.translationReceivedDate}
-                    onChange={(e) => setFormData({ ...formData, translationReceivedDate: e.target.value })}
-                    InputLabelProps={{ shrink: true }}
-                    size="small"
-                  />
-                </Box>
-              )}
-            </Box>
-            
-            {editing && (editing.assigneeId || editing.iterationId) && (
-              <Box sx={{ mt: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
-                {editing.assigneeId && (
-                  <Box display="flex" alignItems="center" gap={1} mb={editing.iterationId ? 2 : 0}>
-                    <IconButton
-                      size="small"
-                      onClick={() => {
-                        const newLocked = !editing.assigneeLocked;
-                        setEditing({ ...editing, assigneeLocked: newLocked });
-                        handleToggleAssigneeLock({ ...editing, assigneeLocked: newLocked });
-                      }}
-                      color={editing.assigneeLocked ? 'primary' : 'default'}
-                    >
-                      {editing.assigneeLocked ? <LockIcon /> : <LockOpenIcon />}
-                    </IconButton>
-                    <Typography variant="body2">
-                      {editing.assigneeLocked 
-                        ? 'Assignee is locked - auto-assign will not change this assignment'
-                        : 'Click to lock assignee - prevents auto-assign from changing this assignment'}
-                    </Typography>
-                  </Box>
-                )}
-                {editing.iterationId && (
-                  <Box display="flex" alignItems="center" gap={1}>
-                    <IconButton
-                      size="small"
-                      onClick={() => {
-                        const newLocked = !editing.iterationLocked;
-                        setEditing({ ...editing, iterationLocked: newLocked });
-                        handleToggleIterationLock({ ...editing, iterationLocked: newLocked });
-                      }}
-                      color={editing.iterationLocked ? 'primary' : 'default'}
-                    >
-                      {editing.iterationLocked ? <LockIcon /> : <LockOpenIcon />}
-                    </IconButton>
-                    <Typography variant="body2">
-                      {editing.iterationLocked 
-                        ? 'Iteration is locked - auto-assign will not change this assignment'
-                        : 'Click to lock iteration - prevents auto-assign from changing this assignment'}
-                    </Typography>
-                  </Box>
-                )}
-              </Box>
-            )}
-            
             {editing && (
-              <>
-                {/* Notes/Comments Section */}
-                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                  <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Chip 
+                label={formData.status} 
+                color={storyStatusColors[formData.status] || 'default'}
+                size="small"
+              />
+            )}
+          </Box>
+        </DialogTitle>
+        <Divider />
+        <DialogContent sx={{ p: 0 }}>
+          <Tabs 
+            value={storyDialogTab} 
+            onChange={(e, newValue) => setStoryDialogTab(newValue)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}
+          >
+            <Tab icon={<InfoIcon />} iconPosition="start" label="Basic Info & Planning" />
+            <Tab icon={<CheckCircleOutlineIcon />} iconPosition="start" label="Readiness" />
+            {editing && <Tab icon={<LinkIcon />} iconPosition="start" label="Dependencies" />}
+            {editing && <Tab icon={<ArticleIcon />} iconPosition="start" label="Notes & Activity" />}
+          </Tabs>
+          
+          <Box sx={{ p: 3, maxHeight: '60vh', overflowY: 'auto' }}>
+            {/* Tab 0: Basic Info & Planning */}
+            {storyDialogTab === 0 && (
+              <Stack spacing={2}>
+                <TextField
+                  fullWidth
+                  label="Name"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  required
+                  autoFocus
+                  helperText="Enter a clear, descriptive name for this story"
+                />
+                <FormControl fullWidth>
+                  <InputLabel>Epic</InputLabel>
+                  <Select
+                    value={formData.epicId}
+                    onChange={(e) => setFormData({ ...formData, epicId: e.target.value })}
+                    label="Epic"
+                  >
+                    <MenuItem value="">None</MenuItem>
+                    {epics.map(epic => (
+                      <MenuItem key={epic.id} value={epic.id}>{epic.name}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <Stack direction="row" spacing={2}>
+                  <TextField
+                    label="Priority"
+                    type="number"
+                    value={formData.priority}
+                    onChange={(e) => setFormData({ ...formData, priority: parseInt(e.target.value) || 0 })}
+                    inputProps={{ min: 1 }}
+                    required
+                    helperText="Lower = Higher priority"
+                    sx={{ width: '120px' }}
+                  />
+                  <TextField
+                    fullWidth
+                    select
+                    label="Status"
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                  >
+                    <MenuItem value="backlog">Backlog</MenuItem>
+                    <MenuItem value="planned">Planned</MenuItem>
+                    <MenuItem value="inProgress">In Progress</MenuItem>
+                    <MenuItem value="completed">Completed</MenuItem>
+                  </TextField>
+                  <TextField
+                    fullWidth
+                    select
+                    label="Task Type"
+                    value={formData.taskType}
+                    onChange={(e) => setFormData({ ...formData, taskType: e.target.value })}
+                  >
+                    <MenuItem value="development">Development</MenuItem>
+                    <MenuItem value="maintenance">Maintenance</MenuItem>
+                    <MenuItem value="improvement">Improvement</MenuItem>
+                  </TextField>
+                </Stack>
+                <Divider sx={{ my: 1 }} />
+                <Stack direction="row" spacing={2}>
+                  <FormControl fullWidth>
+                    <InputLabel>Assignee</InputLabel>
+                    <Select
+                      value={formData.assigneeId}
+                      onChange={(e) => setFormData({ ...formData, assigneeId: e.target.value })}
+                      label="Assignee"
+                    >
+                      <MenuItem value="">Unassigned</MenuItem>
+                      {employees.map(emp => (
+                        <MenuItem key={emp.id} value={emp.id}>{emp.name}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <FormControl fullWidth>
+                    <InputLabel>Iteration</InputLabel>
+                    <Select
+                      value={formData.iterationId}
+                      onChange={(e) => setFormData({ ...formData, iterationId: e.target.value })}
+                      label="Iteration"
+                    >
+                      <MenuItem value="">Unassigned</MenuItem>
+                      {iterations.map(iter => (
+                        <MenuItem key={iter.id} value={iter.id}>ITR{iter.iterationNumber}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <TextField
+                    fullWidth
+                    label="Estimated Hours"
+                    type="number"
+                    value={formData.estimatedHours}
+                    onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value })}
+                    helperText="Estimated time to complete"
+                  />
+                </Stack>
+                
+                {editing && (editing.assigneeId || editing.iterationId) && (
+                  <Box sx={{ mt: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>
+                    <Typography variant="subtitle2" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <LockIcon fontSize="small" /> Lock Settings
+                    </Typography>
+                    {editing.assigneeId && (
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={editing.assigneeLocked}
+                            onChange={() => {
+                              const newLocked = !editing.assigneeLocked;
+                              setEditing({ ...editing, assigneeLocked: newLocked });
+                              handleToggleAssigneeLock({ ...editing, assigneeLocked: newLocked });
+                            }}
+                          />
+                        }
+                        label="Lock Assignee (prevent auto-assign changes)"
+                        sx={{ mt: 1 }}
+                      />
+                    )}
+                    {editing.iterationId && (
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={editing.iterationLocked}
+                            onChange={() => {
+                              const newLocked = !editing.iterationLocked;
+                              setEditing({ ...editing, iterationLocked: newLocked });
+                              handleToggleIterationLock({ ...editing, iterationLocked: newLocked });
+                            }}
+                          />
+                        }
+                        label="Lock Iteration (prevent auto-assign changes)"
+                        sx={{ mt: 1 }}
+                      />
+                    )}
+                  </Box>
+                )}
+                <Divider sx={{ my: 1 }} />
+                <TextField
+                  fullWidth
+                  label="Description"
+                  multiline
+                  rows={4}
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  helperText="Provide detailed description of the story requirements"
+                />
+              </Stack>
+            )}
+
+            {/* Tab 1: Readiness */}
+            {storyDialogTab === 1 && (
+              <Stack spacing={3}>
+                <Box sx={{ p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
+                  <Typography variant="subtitle1" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    <BuildIcon /> Task Readiness
+                  </Typography>
+                  <Stack spacing={1.5}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={formData.figmaReady}
+                          onChange={(e) => setFormData({ ...formData, figmaReady: e.target.checked })}
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <DesignServicesIcon fontSize="small" />
+                          <Typography>Figma Ready</Typography>
+                        </Box>
+                      }
+                    />
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={formData.groomingComplete}
+                          onChange={(e) => setFormData({ ...formData, groomingComplete: e.target.checked })}
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <GroupIcon fontSize="small" />
+                          <Typography>Grooming Complete</Typography>
+                        </Box>
+                      }
+                    />
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={formData.solutioningComplete}
+                          onChange={(e) => setFormData({ ...formData, solutioningComplete: e.target.checked })}
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <BuildIcon fontSize="small" />
+                          <Typography>Solutioning Complete</Typography>
+                        </Box>
+                      }
+                    />
+                  </Stack>
+                </Box>
+                
+                <Box sx={{ p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper' }}>
+                  <Typography variant="subtitle1" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    <TranslateIcon /> Translation Tracking
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={formData.needsTranslation}
+                        onChange={(e) => {
+                          const needsTranslation = e.target.checked;
+                          const today = format(new Date(), 'yyyy-MM-dd');
+                          const expectedDate = needsTranslation ? format(addDays(new Date(), 14), 'yyyy-MM-dd') : '';
+                          setFormData({ 
+                            ...formData, 
+                            needsTranslation,
+                            translationRequestDate: needsTranslation ? today : '',
+                            translationExpectedDate: expectedDate,
+                          });
+                        }}
+                      />
+                    }
+                    label="Needs Translation (2 weeks lead time)"
+                    sx={{ mb: 2 }}
+                  />
+                  {formData.needsTranslation && (
+                    <Stack spacing={2}>
+                      <TextField
+                        fullWidth
+                        label="Translation Request Date"
+                        type="date"
+                        value={formData.translationRequestDate}
+                        onChange={(e) => {
+                          const requestDate = e.target.value;
+                          const expectedDate = requestDate ? format(addDays(parseISO(requestDate), 14), 'yyyy-MM-dd') : '';
+                          setFormData({ 
+                            ...formData, 
+                            translationRequestDate: requestDate,
+                            translationExpectedDate: expectedDate,
+                          });
+                        }}
+                        InputLabelProps={{ shrink: true }}
+                        size="small"
+                      />
+                      <TextField
+                        fullWidth
+                        label="Translation Expected Date"
+                        type="date"
+                        value={formData.translationExpectedDate}
+                        onChange={(e) => setFormData({ ...formData, translationExpectedDate: e.target.value })}
+                        InputLabelProps={{ shrink: true }}
+                        size="small"
+                        helperText="Auto-set to 2 weeks after request date"
+                      />
+                      <TextField
+                        fullWidth
+                        label="Translation Received Date"
+                        type="date"
+                        value={formData.translationReceivedDate}
+                        onChange={(e) => setFormData({ ...formData, translationReceivedDate: e.target.value })}
+                        InputLabelProps={{ shrink: true }}
+                        size="small"
+                      />
+                    </Stack>
+                  )}
+                </Box>
+              </Stack>
+            )}
+
+            {/* Tab 2: Dependencies (only when editing) */}
+            {storyDialogTab === 2 && editing && (
+              <Stack spacing={2}>
+                <Box display="flex" justifyContent="space-between" alignItems="center">
+                  <Typography variant="subtitle1" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <LinkIcon /> Dependencies
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddIcon />}
+                    onClick={() => setAddDependencyOpen(true)}
+                  >
+                    Add Dependency
+                  </Button>
+                </Box>
+                
+                {loadingDependencies ? (
+                  <CircularProgress />
+                ) : (
+                  <Stack spacing={2}>
+                    {dependencies.stories && dependencies.stories.length > 0 && (
+                      <Box>
+                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                          Story Dependencies:
+                        </Typography>
+                        <Box display="flex" flexWrap="wrap" gap={1}>
+                          {dependencies.stories.map((dep) => (
+                            <Chip
+                              key={dep.id}
+                              label={dep.name}
+                              onDelete={() => handleRemoveDependency(dep.id, 'story')}
+                              deleteIcon={<CloseIcon />}
+                              color="primary"
+                              variant="outlined"
+                            />
+                          ))}
+                        </Box>
+                      </Box>
+                    )}
+                    
+                    {dependencies.epics && dependencies.epics.length > 0 && (
+                      <Box>
+                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
+                          Epic Dependencies:
+                        </Typography>
+                        <Box display="flex" flexWrap="wrap" gap={1}>
+                          {dependencies.epics.map((dep) => (
+                            <Chip
+                              key={dep.id}
+                              label={dep.name}
+                              onDelete={() => handleRemoveDependency(dep.id, 'epic')}
+                              deleteIcon={<CloseIcon />}
+                              color="secondary"
+                              variant="outlined"
+                            />
+                          ))}
+                        </Box>
+                      </Box>
+                    )}
+                    
+                    {(!dependencies.stories || dependencies.stories.length === 0) &&
+                     (!dependencies.epics || dependencies.epics.length === 0) && (
+                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', textAlign: 'center', py: 4 }}>
+                        No dependencies. This story will be planned only after its dependencies are completed.
+                      </Typography>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+            )}
+
+            {/* Tab 3: Notes & Activity (only when editing) */}
+            {storyDialogTab === 3 && editing && (
+              <Stack spacing={3}>
+                <Box>
+                  <Typography variant="subtitle1" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
                     <ArticleIcon /> Notes & Comments
                   </Typography>
-                  
-                  {/* Add Note Form */}
-                  <Box sx={{ mb: 2 }}>
+                  <Stack spacing={2}>
                     <TextField
                       fullWidth
                       multiline
@@ -3591,44 +3864,39 @@ function AdvancedPlanningPage() {
                       placeholder="Add a note, comment, or blocker..."
                       value={newNote}
                       onChange={(e) => setNewNote(e.target.value)}
-                      size="small"
                     />
                     <Button
                       variant="outlined"
-                      size="small"
                       onClick={handleAddNote}
                       disabled={!newNote.trim()}
-                      sx={{ mt: 1 }}
+                      startIcon={<AddIcon />}
                     >
                       Add Note
                     </Button>
-                  </Box>
+                  </Stack>
                   
-                  {/* Notes List */}
                   {loadingNotes ? (
-                    <CircularProgress size={24} />
+                    <CircularProgress sx={{ mt: 2 }} />
                   ) : storyNotes.length > 0 ? (
-                    <Box>
+                    <Stack spacing={1} sx={{ mt: 2 }}>
                       {storyNotes.map((note) => (
                         <Box
                           key={note.id}
                           sx={{
-                            p: 1.5,
-                            mb: 1,
+                            p: 2,
                             bgcolor: 'background.default',
                             borderRadius: 1,
                             border: '1px solid',
                             borderColor: 'divider',
                           }}
                         >
-                          <Box display="flex" justifyContent="space-between" alignItems="start" mb={0.5}>
+                          <Box display="flex" justifyContent="space-between" alignItems="start" mb={1}>
                             <Typography variant="caption" color="text.secondary">
                               {note.authorName || 'Anonymous'} • {format(parseISO(note.createdAt), 'MMM dd, yyyy HH:mm')}
                             </Typography>
                             <IconButton
                               size="small"
                               onClick={() => handleDeleteNote(note.id)}
-                              sx={{ p: 0.5 }}
                             >
                               <DeleteIcon fontSize="small" />
                             </IconButton>
@@ -3638,30 +3906,30 @@ function AdvancedPlanningPage() {
                           </Typography>
                         </Box>
                       ))}
-                    </Box>
+                    </Stack>
                   ) : (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 4, fontStyle: 'italic' }}>
                       No notes yet. Add a note to track blockers, context, or updates.
                     </Typography>
                   )}
                 </Box>
                 
-                {/* Activity History Section */}
-                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                  <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <DashboardIcon /> Activity History
+                <Divider />
+                
+                <Box>
+                  <Typography variant="subtitle1" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                    <HistoryIcon /> Activity History
                   </Typography>
                   
                   {loadingActivity ? (
-                    <CircularProgress size={24} />
+                    <CircularProgress />
                   ) : activityHistory.length > 0 ? (
-                    <Box>
+                    <Stack spacing={1}>
                       {activityHistory.map((activity) => (
                         <Box
                           key={activity.id}
                           sx={{
-                            p: 1.5,
-                            mb: 1,
+                            p: 2,
                             bgcolor: 'background.default',
                             borderRadius: 1,
                             border: '1px solid',
@@ -3690,91 +3958,30 @@ function AdvancedPlanningPage() {
                           </Typography>
                         </Box>
                       ))}
-                    </Box>
+                    </Stack>
                   ) : (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 4, fontStyle: 'italic' }}>
                       No activity history yet.
                     </Typography>
                   )}
                 </Box>
-                
-                {/* Dependencies Section */}
-                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                  <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                    <Typography variant="h6">Dependencies</Typography>
-                    <Button
-                      size="small"
-                      startIcon={<AddIcon />}
-                      onClick={() => setAddDependencyOpen(true)}
-                    >
-                      Add Dependency
-                    </Button>
-                  </Box>
-                
-                {loadingDependencies ? (
-                  <CircularProgress size={24} />
-                ) : (
-                  <Box>
-                    {dependencies.stories && dependencies.stories.length > 0 && (
-                      <Box mb={2}>
-                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                          Story Dependencies:
-                        </Typography>
-                        <Box display="flex" flexWrap="wrap" gap={1}>
-                          {dependencies.stories.map((dep) => (
-                            <Chip
-                              key={dep.id}
-                              label={dep.name}
-                              onDelete={() => handleRemoveDependency(dep.id, 'story')}
-                              deleteIcon={<CloseIcon />}
-                              color="primary"
-                              variant="outlined"
-                              size="small"
-                            />
-                          ))}
-                        </Box>
-                      </Box>
-                    )}
-                    
-                    {dependencies.epics && dependencies.epics.length > 0 && (
-                      <Box>
-                        <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                          Epic Dependencies:
-                        </Typography>
-                        <Box display="flex" flexWrap="wrap" gap={1}>
-                          {dependencies.epics.map((dep) => (
-                            <Chip
-                              key={dep.id}
-                              label={dep.name}
-                              onDelete={() => handleRemoveDependency(dep.id, 'epic')}
-                              deleteIcon={<CloseIcon />}
-                              color="secondary"
-                              variant="outlined"
-                              size="small"
-                            />
-                          ))}
-                        </Box>
-                      </Box>
-                    )}
-                    
-                    {(!dependencies.stories || dependencies.stories.length === 0) &&
-                     (!dependencies.epics || dependencies.epics.length === 0) && (
-                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-                        No dependencies. This story will be planned only after its dependencies are completed.
-                      </Typography>
-                    )}
-                  </Box>
-                )}
-              </Box>
-              </>
+              </Stack>
             )}
           </Box>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={handleClose}>Cancel</Button>
-          <Button onClick={handleSubmit} variant="contained">
-            {editing ? 'Update' : 'Create'}
-          </Button>
+        <Divider />
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+          <Typography variant="caption" color="text.secondary">
+            Press Ctrl+Enter to save
+          </Typography>
+          <Box>
+            <Button onClick={handleClose} sx={{ mr: 1 }}>
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit} variant="contained" startIcon={editing ? <EditIcon /> : <AddIcon />}>
+              {editing ? 'Update Story' : 'Create Story'}
+            </Button>
+          </Box>
         </DialogActions>
       </Dialog>
 
@@ -4038,76 +4245,133 @@ function AdvancedPlanningPage() {
       </Dialog>
 
       {/* Epic Dialog */}
-      <Dialog open={epicDialogOpen} onClose={() => setEpicDialogOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle>{editingEpic ? 'Edit Epic' : 'Add Epic'}</DialogTitle>
-        <DialogContent>
-          <Box sx={{ pt: 2 }}>
-            <TextField
-              fullWidth
-              label="Name"
-              value={epicFormData.name}
-              onChange={(e) => setEpicFormData({ ...epicFormData, name: e.target.value })}
-              margin="normal"
-              required
-            />
-            <TextField
-              fullWidth
-              label="Description"
-              multiline
-              rows={3}
-              value={epicFormData.description}
-              onChange={(e) => setEpicFormData({ ...epicFormData, description: e.target.value })}
-              margin="normal"
-            />
-            <TextField
-              fullWidth
-              label="Priority"
-              type="number"
-              value={epicFormData.priority}
-              onChange={(e) => setEpicFormData({ ...epicFormData, priority: parseInt(e.target.value) || 0 })}
-              margin="normal"
-              inputProps={{ min: 1 }}
-              required
-              helperText="Enter priority as an integer (lower number = higher priority)"
-            />
-            <TextField
-              fullWidth
-              select
-              label="Status"
-              value={epicFormData.status}
-              onChange={(e) => setEpicFormData({ ...epicFormData, status: e.target.value })}
-              margin="normal"
-            >
-              <MenuItem value="planned">Planned</MenuItem>
-              <MenuItem value="active">Active</MenuItem>
-              <MenuItem value="completed">Completed</MenuItem>
-              <MenuItem value="onHold">On Hold</MenuItem>
-            </TextField>
-            <TextField
-              fullWidth
-              label="Start Date"
-              type="date"
-              value={epicFormData.startDate}
-              onChange={(e) => setEpicFormData({ ...epicFormData, startDate: e.target.value })}
-              margin="normal"
-              InputLabelProps={{ shrink: true }}
-            />
-            <TextField
-              fullWidth
-              label="End Date"
-              type="date"
-              value={epicFormData.endDate}
-              onChange={(e) => setEpicFormData({ ...epicFormData, endDate: e.target.value })}
-              margin="normal"
-              InputLabelProps={{ shrink: true }}
-            />
-            
+      <Dialog 
+        open={epicDialogOpen} 
+        onClose={() => {
+          setEpicDialogOpen(false);
+          setEpicDialogTab(0);
+        }} 
+        maxWidth="md" 
+        fullWidth
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            handleSubmitEpic();
+          }
+        }}
+      >
+        <DialogTitle sx={{ pb: 1 }}>
+          <Box display="flex" alignItems="center" justifyContent="space-between">
+            <Box display="flex" alignItems="center" gap={1}>
+              <InfoIcon color="primary" />
+              <Typography variant="h6">{editingEpic ? 'Edit Epic' : 'Add Epic'}</Typography>
+            </Box>
             {editingEpic && (
-              <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">Dependencies</Typography>
+              <Chip 
+                label={epicFormData.status} 
+                color={epicFormData.status === 'completed' ? 'success' : epicFormData.status === 'active' ? 'primary' : 'default'}
+                size="small"
+              />
+            )}
+          </Box>
+        </DialogTitle>
+        <Divider />
+        <DialogContent sx={{ p: 0 }}>
+          <Tabs 
+            value={epicDialogTab} 
+            onChange={(e, newValue) => setEpicDialogTab(newValue)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}
+          >
+            <Tab icon={<InfoIcon />} iconPosition="start" label="Basic Info" />
+            <Tab icon={<CalendarTodayIcon />} iconPosition="start" label="Timeline" />
+            {editingEpic && <Tab icon={<LinkIcon />} iconPosition="start" label="Dependencies" />}
+          </Tabs>
+          
+          <Box sx={{ p: 3, maxHeight: '60vh', overflowY: 'auto' }}>
+            {/* Tab 0: Basic Info */}
+            {epicDialogTab === 0 && (
+              <Stack spacing={2}>
+                <TextField
+                  fullWidth
+                  label="Name"
+                  value={epicFormData.name}
+                  onChange={(e) => setEpicFormData({ ...epicFormData, name: e.target.value })}
+                  required
+                  autoFocus
+                  helperText="Enter a clear, descriptive name for this epic"
+                />
+                <TextField
+                  fullWidth
+                  label="Description"
+                  multiline
+                  rows={4}
+                  value={epicFormData.description}
+                  onChange={(e) => setEpicFormData({ ...epicFormData, description: e.target.value })}
+                  helperText="Provide detailed description of the epic goals and scope"
+                />
+                <Stack direction="row" spacing={2}>
+                  <TextField
+                    fullWidth
+                    label="Priority"
+                    type="number"
+                    value={epicFormData.priority}
+                    onChange={(e) => setEpicFormData({ ...epicFormData, priority: parseInt(e.target.value) || 0 })}
+                    inputProps={{ min: 1 }}
+                    required
+                    helperText="Lower = Higher priority"
+                  />
+                  <TextField
+                    fullWidth
+                    select
+                    label="Status"
+                    value={epicFormData.status}
+                    onChange={(e) => setEpicFormData({ ...epicFormData, status: e.target.value })}
+                  >
+                    <MenuItem value="planned">Planned</MenuItem>
+                    <MenuItem value="active">Active</MenuItem>
+                    <MenuItem value="completed">Completed</MenuItem>
+                    <MenuItem value="onHold">On Hold</MenuItem>
+                  </TextField>
+                </Stack>
+              </Stack>
+            )}
+
+            {/* Tab 1: Timeline */}
+            {epicDialogTab === 1 && (
+              <Stack spacing={2}>
+                <TextField
+                  fullWidth
+                  label="Start Date"
+                  type="date"
+                  value={epicFormData.startDate}
+                  onChange={(e) => setEpicFormData({ ...epicFormData, startDate: e.target.value })}
+                  InputLabelProps={{ shrink: true }}
+                  helperText="Expected start date for this epic"
+                />
+                <TextField
+                  fullWidth
+                  label="End Date"
+                  type="date"
+                  value={epicFormData.endDate}
+                  onChange={(e) => setEpicFormData({ ...epicFormData, endDate: e.target.value })}
+                  InputLabelProps={{ shrink: true }}
+                  helperText="Expected completion date for this epic"
+                />
+              </Stack>
+            )}
+
+            {/* Tab 2: Dependencies (only when editing) */}
+            {epicDialogTab === 2 && editingEpic && (
+              <Stack spacing={2}>
+                <Box display="flex" justifyContent="space-between" alignItems="center">
+                  <Typography variant="subtitle1" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <LinkIcon /> Dependencies
+                  </Typography>
                   <Button
                     size="small"
+                    variant="outlined"
                     startIcon={<AddIcon />}
                     onClick={() => setAddEpicDependencyOpen(true)}
                   >
@@ -4116,7 +4380,7 @@ function AdvancedPlanningPage() {
                 </Box>
                 
                 {loadingEpicDependencies ? (
-                  <CircularProgress size={24} />
+                  <CircularProgress />
                 ) : (
                   <Box>
                     {epicDependencies && epicDependencies.length > 0 ? (
@@ -4129,26 +4393,36 @@ function AdvancedPlanningPage() {
                             deleteIcon={<CloseIcon />}
                             color="primary"
                             variant="outlined"
-                            size="small"
                           />
                         ))}
                       </Box>
                     ) : (
-                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic', textAlign: 'center', py: 4 }}>
                         No dependencies. This epic will be planned only after its dependencies are completed.
                       </Typography>
                     )}
                   </Box>
                 )}
-              </Box>
+              </Stack>
             )}
           </Box>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setEpicDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleSubmitEpic} variant="contained">
-            {editingEpic ? 'Update' : 'Create'}
-          </Button>
+        <Divider />
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+          <Typography variant="caption" color="text.secondary">
+            Press Ctrl+Enter to save
+          </Typography>
+          <Box>
+            <Button onClick={() => {
+              setEpicDialogOpen(false);
+              setEpicDialogTab(0);
+            }} sx={{ mr: 1 }}>
+              Cancel
+            </Button>
+            <Button onClick={handleSubmitEpic} variant="contained" startIcon={editingEpic ? <EditIcon /> : <AddIcon />}>
+              {editingEpic ? 'Update Epic' : 'Create Epic'}
+            </Button>
+          </Box>
         </DialogActions>
       </Dialog>
 
