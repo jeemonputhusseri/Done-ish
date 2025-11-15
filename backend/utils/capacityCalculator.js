@@ -166,12 +166,22 @@ async function calculateAllocatedHours(employeeId, iterationId) {
         return;
       }
       
-      // Get all stories assigned to this employee
+      // Get all stories assigned to this employee that are in this iteration or span into it
+      // For ALL stories (spanned or not), we need to check if the date range overlaps with the iteration
+      // Date ranges overlap if: story.startDate <= iteration.endDate AND story.endDate >= iteration.startDate
+      // This prevents counting stories that have wrong iterationId but correct dates
       db.all(
         `SELECT * FROM stories 
          WHERE assigneeId = ? AND status != 'completed' 
-         AND (iterationId = ? OR spansIterations = 1)`,
-        [employeeId, iterationId],
+         AND startDate IS NOT NULL 
+         AND endDate IS NOT NULL
+         AND startDate <= ? 
+         AND endDate >= ?`,
+        [
+          employeeId, 
+          iteration.endDate,  // story.startDate <= iteration.endDate
+          iteration.startDate // story.endDate >= iteration.startDate
+        ],
         async (err, stories) => {
           if (err) {
             reject(err);
@@ -182,12 +192,19 @@ async function calculateAllocatedHours(employeeId, iterationId) {
           
           // Calculate hours for each story
           for (const story of stories) {
-            if (story.spansIterations && story.startDate && story.endDate && story.estimatedHours) {
+            const storyStart = parseISO(story.startDate);
+            const storyEnd = parseISO(story.endDate);
+            const iterStart = parseISO(iteration.startDate);
+            const iterEnd = parseISO(iteration.endDate);
+            
+            // Double-check date overlap (safety check)
+            if (storyEnd < iterStart || storyStart > iterEnd) {
+              // No overlap, skip this story
+              continue;
+            }
+            
+            if (story.spansIterations && story.estimatedHours) {
               // Spanned task - calculate proportional hours for this iteration
-              const storyStart = parseISO(story.startDate);
-              const storyEnd = parseISO(story.endDate);
-              const iterStart = parseISO(iteration.startDate);
-              const iterEnd = parseISO(iteration.endDate);
               
               // Calculate working days in story period
               const weekendDays = await getWeekendDays();
@@ -217,9 +234,9 @@ async function calculateAllocatedHours(employeeId, iterationId) {
                 const proportionalHours = (iterationWorkingDays / totalStoryWorkingDays) * story.estimatedHours;
                 totalAllocated += proportionalHours;
               }
-            } else if (story.iterationId === iterationId) {
-              // Regular task - full hours count
-              totalAllocated += story.estimatedHours || 0;
+            } else if (story.estimatedHours) {
+              // Regular task - full hours count (dates already verified to overlap)
+              totalAllocated += story.estimatedHours;
             }
           }
           
