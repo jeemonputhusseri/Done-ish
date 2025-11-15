@@ -144,7 +144,7 @@ router.post('/', (req, res) => {
 // Update story
 router.put('/:id', async (req, res) => {
   const db = getDb();
-  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate } = req.body;
+  const { epicId, name, description, storyPoints, priority, status, assigneeId, iterationId, taskType, estimatedHours, assigneeLocked, iterationLocked, startDate, endDate, startDay, endDay, spansIterations, endIterationNumber, plannedStartDate, figmaReady, groomingComplete, solutioningComplete, needsTranslation, translationRequestDate, translationExpectedDate, translationReceivedDate, userId } = req.body;
   
   // Get old story to check if priority changed
   db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], async (err, oldStory) => {
@@ -380,6 +380,29 @@ router.put('/:id', async (req, res) => {
     if (oldStory.iterationLocked && finalIterationId !== oldStory.iterationId) {
       finalIterationId = oldStory.iterationId;
     }
+    
+    // Log activity for changed fields
+    const fieldsToLog = [
+      { name: 'name', old: oldStory.name, new: name },
+      { name: 'description', old: oldStory.description, new: description },
+      { name: 'storyPoints', old: oldStory.storyPoints, new: storyPoints },
+      { name: 'priority', old: oldStory.priority, new: priority },
+      { name: 'status', old: oldStory.status, new: status },
+      { name: 'assigneeId', old: oldStory.assigneeId, new: finalAssigneeId },
+      { name: 'iterationId', old: oldStory.iterationId, new: finalIterationId },
+      { name: 'taskType', old: oldStory.taskType, new: taskType },
+      { name: 'estimatedHours', old: oldStory.estimatedHours, new: estimatedHours },
+      { name: 'figmaReady', old: oldStory.figmaReady, new: figmaReady !== undefined ? (figmaReady ? 1 : 0) : oldStory.figmaReady },
+      { name: 'groomingComplete', old: oldStory.groomingComplete, new: groomingComplete !== undefined ? (groomingComplete ? 1 : 0) : oldStory.groomingComplete },
+      { name: 'solutioningComplete', old: oldStory.solutioningComplete, new: solutioningComplete !== undefined ? (solutioningComplete ? 1 : 0) : oldStory.solutioningComplete },
+      { name: 'needsTranslation', old: oldStory.needsTranslation, new: needsTranslation !== undefined ? (needsTranslation ? 1 : 0) : oldStory.needsTranslation },
+    ];
+    
+    fieldsToLog.forEach(field => {
+      if (field.new !== undefined && String(field.old) !== String(field.new)) {
+        logStoryActivity(db, req.params.id, 'UPDATE', field.name, field.old, field.new, userId);
+      }
+    });
     
     db.run(
       `UPDATE stories 
@@ -707,6 +730,213 @@ router.get('/overlaps/detect', (req, res) => {
     
     res.json({ overlaps, totalStories: stories.length });
   });
+});
+
+// Story Notes/Comments endpoints
+// Get all notes for a story
+router.get('/:id/notes', (req, res) => {
+  const db = getDb();
+  db.all(
+    `SELECT sn.*, e.name as authorName 
+     FROM storyNotes sn 
+     LEFT JOIN employees e ON sn.authorId = e.id 
+     WHERE sn.storyId = ? 
+     ORDER BY sn.createdAt DESC`,
+    [req.params.id],
+    (err, rows) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      res.json(rows || []);
+    }
+  );
+});
+
+// Add note to story
+router.post('/:id/notes', (req, res) => {
+  const db = getDb();
+  const { note, authorId } = req.body;
+  
+  if (!note || !note.trim()) {
+    res.status(400).json({ error: 'Note is required' });
+    return;
+  }
+  
+  const id = uuidv4();
+  db.run(
+    "INSERT INTO storyNotes (id, storyId, note, authorId) VALUES (?, ?, ?, ?)",
+    [id, req.params.id, note.trim(), authorId || null],
+    function(err) {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      // Get the created note with author info
+      db.get(
+        `SELECT sn.*, e.name as authorName 
+         FROM storyNotes sn 
+         LEFT JOIN employees e ON sn.authorId = e.id 
+         WHERE sn.id = ?`,
+        [id],
+        (err2, row) => {
+          if (err2) {
+            res.status(500).json({ error: err2.message });
+            return;
+          }
+          res.status(201).json(row);
+        }
+      );
+    }
+  );
+});
+
+// Delete note
+router.delete('/:id/notes/:noteId', (req, res) => {
+  const db = getDb();
+  db.run(
+    "DELETE FROM storyNotes WHERE id = ? AND storyId = ?",
+    [req.params.noteId, req.params.id],
+    function(err) {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      if (this.changes === 0) {
+        res.status(404).json({ error: 'Note not found' });
+        return;
+      }
+      res.json({ message: 'Note deleted successfully' });
+    }
+  );
+});
+
+// Get activity history for a story
+router.get('/:id/activity', (req, res) => {
+  const db = getDb();
+  db.all(
+    `SELECT sah.*, e.name as userName 
+     FROM storyActivityHistory sah 
+     LEFT JOIN employees e ON sah.userId = e.id 
+     WHERE sah.storyId = ? 
+     ORDER BY sah.createdAt DESC 
+     LIMIT 100`,
+    [req.params.id],
+    (err, rows) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      res.json(rows || []);
+    }
+  );
+});
+
+// Helper function to log activity
+function logStoryActivity(db, storyId, action, fieldName, oldValue, newValue, userId) {
+  const id = uuidv4();
+  db.run(
+    "INSERT INTO storyActivityHistory (id, storyId, action, fieldName, oldValue, newValue, userId) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [id, storyId, action, fieldName, oldValue ? String(oldValue) : null, newValue ? String(newValue) : null, userId || null],
+    (err) => {
+      if (err) {
+        console.error('Error logging activity:', err);
+      }
+    }
+  );
+}
+
+// Bulk update stories
+router.post('/bulk-update', async (req, res) => {
+  const db = getDb();
+  const { storyIds, updates, userId } = req.body;
+  
+  if (!storyIds || !Array.isArray(storyIds) || storyIds.length === 0) {
+    res.status(400).json({ error: 'storyIds array is required' });
+    return;
+  }
+  
+  if (!updates || typeof updates !== 'object') {
+    res.status(400).json({ error: 'updates object is required' });
+    return;
+  }
+  
+  const updateFields = [];
+  const updateValues = [];
+  
+  // Build dynamic update query
+  const allowedFields = [
+    'status', 'priority', 'assigneeId', 'iterationId', 'taskType', 'estimatedHours',
+    'figmaReady', 'groomingComplete', 'solutioningComplete', 'needsTranslation',
+    'translationRequestDate', 'translationExpectedDate', 'translationReceivedDate'
+  ];
+  
+  allowedFields.forEach(field => {
+    if (updates[field] !== undefined) {
+      if (field === 'figmaReady' || field === 'groomingComplete' || field === 'solutioningComplete' || field === 'needsTranslation') {
+        updateFields.push(`${field} = ?`);
+        updateValues.push(updates[field] ? 1 : 0);
+      } else {
+        updateFields.push(`${field} = ?`);
+        updateValues.push(updates[field]);
+      }
+    }
+  });
+  
+  if (updateFields.length === 0) {
+    res.status(400).json({ error: 'No valid fields to update' });
+    return;
+  }
+  
+  updateFields.push('updatedAt = CURRENT_TIMESTAMP');
+  
+  const placeholders = storyIds.map(() => '?').join(',');
+  updateValues.push(...storyIds);
+  
+  // Get old stories for activity logging
+  db.all(
+    `SELECT * FROM stories WHERE id IN (${placeholders})`,
+    storyIds,
+    (err, oldStories) => {
+      if (err) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
+      
+      // Log activity for each story
+      oldStories.forEach(oldStory => {
+        allowedFields.forEach(field => {
+          if (updates[field] !== undefined) {
+            const oldValue = oldStory[field];
+            let newValue = updates[field];
+            if (field === 'figmaReady' || field === 'groomingComplete' || field === 'solutioningComplete' || field === 'needsTranslation') {
+              newValue = newValue ? 1 : 0;
+            }
+            if (String(oldValue) !== String(newValue)) {
+              logStoryActivity(db, oldStory.id, 'BULK_UPDATE', field, oldValue, newValue, userId);
+            }
+          }
+        });
+      });
+      
+      // Perform bulk update
+      db.run(
+        `UPDATE stories SET ${updateFields.join(', ')} WHERE id IN (${placeholders})`,
+        updateValues,
+        function(updateErr) {
+          if (updateErr) {
+            res.status(500).json({ error: updateErr.message });
+            return;
+          }
+          
+          res.json({ 
+            message: `Successfully updated ${this.changes} story/stories`,
+            updatedCount: this.changes 
+          });
+        }
+      );
+    }
+  );
 });
 
 module.exports = router;

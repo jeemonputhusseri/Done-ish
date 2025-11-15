@@ -62,6 +62,11 @@ export const storiesAPI = {
   removeDependency: (id, dependencyId, type = 'story') => api.delete(`/stories/${id}/dependencies/${dependencyId}`, { params: { type } }),
   toggleLock: (id, locked) => api.put(`/stories/${id}`, { assigneeLocked: locked }),
   detectOverlaps: (piId, iterationId) => api.get('/stories/overlaps/detect', { params: { piId, iterationId } }),
+  bulkUpdate: (storyIds, updates, userId) => api.post('/stories/bulk-update', { storyIds, updates, userId }),
+  getNotes: (id) => api.get(`/stories/${id}/notes`),
+  addNote: (id, note, authorId) => api.post(`/stories/${id}/notes`, { note, authorId }),
+  deleteNote: (id, noteId) => api.delete(`/stories/${id}/notes/${noteId}`),
+  getActivity: (id) => api.get(`/stories/${id}/activity`),
 };
 
 // Auto Assign

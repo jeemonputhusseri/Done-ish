@@ -386,6 +386,31 @@ function initDatabase() {
       updatedAt TEXT DEFAULT CURRENT_TIMESTAMP
     )`);
 
+    // Story notes/comments table
+    database.run(`CREATE TABLE IF NOT EXISTS storyNotes (
+      id TEXT PRIMARY KEY,
+      storyId TEXT NOT NULL,
+      note TEXT NOT NULL,
+      authorId TEXT,
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (storyId) REFERENCES stories(id) ON DELETE CASCADE,
+      FOREIGN KEY (authorId) REFERENCES employees(id) ON DELETE SET NULL
+    )`);
+
+    // Story activity history table
+    database.run(`CREATE TABLE IF NOT EXISTS storyActivityHistory (
+      id TEXT PRIMARY KEY,
+      storyId TEXT NOT NULL,
+      action TEXT NOT NULL,
+      fieldName TEXT,
+      oldValue TEXT,
+      newValue TEXT,
+      userId TEXT,
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (storyId) REFERENCES stories(id) ON DELETE CASCADE,
+      FOREIGN KEY (userId) REFERENCES employees(id) ON DELETE SET NULL
+    )`);
+
     console.log('Database initialized successfully');
   });
 }

@@ -49,6 +49,16 @@ import TranslateIcon from '@mui/icons-material/Translate';
 import DesignServicesIcon from '@mui/icons-material/DesignServices';
 import GroupIcon from '@mui/icons-material/Group';
 import BuildIcon from '@mui/icons-material/Build';
+import SearchIcon from '@mui/icons-material/Search';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import ClearIcon from '@mui/icons-material/Clear';
+import DashboardIcon from '@mui/icons-material/Dashboard';
+import ArticleIcon from '@mui/icons-material/Article';
+import Grid from '@mui/material/Grid';
+import Card from '@mui/material/Card';
+import CardContent from '@mui/material/CardContent';
+import LinearProgress from '@mui/material/LinearProgress';
+import InputAdornment from '@mui/material/InputAdornment';
 import * as XLSX from 'xlsx';
 import { getISOWeek, parseISO, eachDayOfInterval, format, differenceInCalendarDays, addDays, isAfter, isBefore } from 'date-fns';
 import { storiesAPI, epicsAPI, employeesAPI, iterationsAPI, pisAPI, autoAssignAPI, leavesAPI, holidaysAPI } from '../services/api';
@@ -147,6 +157,40 @@ function AdvancedPlanningPage() {
   // Leaves and holidays for capacity tracking
   const [leaves, setLeaves] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  
+  // Advanced filtering and search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [readinessFilter, setReadinessFilter] = useState('all'); // 'all', 'ready', 'partial', 'not-ready'
+  const [translationFilter, setTranslationFilter] = useState('all'); // 'all', 'needed', 'pending', 'complete', 'overdue'
+  const [overlapFilter, setOverlapFilter] = useState('all'); // 'all', 'has-overlap', 'no-overlap'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'backlog', 'planned', 'inProgress', 'completed'
+  const [quickFilter, setQuickFilter] = useState(null); // 'not-ready', 'overlaps', 'translation-needed', 'at-risk', 'blocked'
+  
+  // Bulk operations state
+  const [selectedStories, setSelectedStories] = useState(new Set());
+  const [bulkUpdateDialogOpen, setBulkUpdateDialogOpen] = useState(false);
+  const [bulkAssignDialogOpen, setBulkAssignDialogOpen] = useState(false);
+  const [bulkAutoAssignDialogOpen, setBulkAutoAssignDialogOpen] = useState(false);
+  const [bulkAutoAssigning, setBulkAutoAssigning] = useState(false);
+  const [bulkUpdateData, setBulkUpdateData] = useState({
+    status: '',
+    priority: '',
+    assigneeId: '',
+    iterationId: '',
+    taskType: '',
+    estimatedHours: '',
+    figmaReady: null,
+    groomingComplete: null,
+    solutioningComplete: null,
+    needsTranslation: null,
+  });
+  
+  // Notes and activity history state
+  const [storyNotes, setStoryNotes] = useState([]);
+  const [activityHistory, setActivityHistory] = useState([]);
+  const [newNote, setNewNote] = useState('');
+  const [loadingNotes, setLoadingNotes] = useState(false);
+  const [loadingActivity, setLoadingActivity] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -237,8 +281,12 @@ function AdvancedPlanningPage() {
         translationExpectedDate: story.translationExpectedDate || '',
         translationReceivedDate: story.translationReceivedDate || '',
       });
-      // Load dependencies
-      await loadDependencies(story.id);
+      // Load dependencies, notes, and activity history
+      await Promise.all([
+        loadDependencies(story.id),
+        loadStoryNotes(story.id),
+        loadActivityHistory(story.id)
+      ]);
     } else {
       setEditing(null);
       setFormData({
@@ -261,8 +309,274 @@ function AdvancedPlanningPage() {
         translationReceivedDate: '',
       });
       setDependencies({ stories: [], epics: [] });
+      setStoryNotes([]);
+      setActivityHistory([]);
     }
+    setNewNote('');
     setOpen(true);
+  };
+  
+  const loadStoryNotes = async (storyId) => {
+    try {
+      setLoadingNotes(true);
+      const response = await storiesAPI.getNotes(storyId);
+      setStoryNotes(response.data || []);
+    } catch (error) {
+      console.error('Failed to load notes:', error);
+      setStoryNotes([]);
+    } finally {
+      setLoadingNotes(false);
+    }
+  };
+  
+  const loadActivityHistory = async (storyId) => {
+    try {
+      setLoadingActivity(true);
+      const response = await storiesAPI.getActivity(storyId);
+      setActivityHistory(response.data || []);
+    } catch (error) {
+      console.error('Failed to load activity history:', error);
+      setActivityHistory([]);
+    } finally {
+      setLoadingActivity(false);
+    }
+  };
+  
+  const handleAddNote = async () => {
+    if (!newNote.trim() || !editing) return;
+    
+    try {
+      const response = await storiesAPI.addNote(editing.id, newNote.trim(), null);
+      setStoryNotes([response.data, ...storyNotes]);
+      setNewNote('');
+      setSuccessMessage('Note added successfully');
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error) {
+      setError('Failed to add note');
+    }
+  };
+  
+  const handleDeleteNote = async (noteId) => {
+    if (!editing) return;
+    
+    try {
+      await storiesAPI.deleteNote(editing.id, noteId);
+      setStoryNotes(storyNotes.filter(note => note.id !== noteId));
+      setSuccessMessage('Note deleted successfully');
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error) {
+      setError('Failed to delete note');
+    }
+  };
+  
+  // Bulk operations
+  const handleSelectStory = (storyId) => {
+    const newSelected = new Set(selectedStories);
+    if (newSelected.has(storyId)) {
+      newSelected.delete(storyId);
+    } else {
+      newSelected.add(storyId);
+    }
+    setSelectedStories(newSelected);
+  };
+  
+  const handleSelectAll = () => {
+    if (selectedStories.size === filteredStories.length) {
+      setSelectedStories(new Set());
+    } else {
+      setSelectedStories(new Set(filteredStories.map(s => s.id)));
+    }
+  };
+  
+  const handleBulkUpdate = async () => {
+    if (selectedStories.size === 0) return;
+    
+    try {
+      setError(null);
+      const updates = {};
+      
+      // Only include fields that have values
+      if (bulkUpdateData.status) updates.status = bulkUpdateData.status;
+      if (bulkUpdateData.priority) updates.priority = parseInt(bulkUpdateData.priority);
+      if (bulkUpdateData.assigneeId) updates.assigneeId = bulkUpdateData.assigneeId;
+      if (bulkUpdateData.iterationId) updates.iterationId = bulkUpdateData.iterationId;
+      if (bulkUpdateData.taskType) updates.taskType = bulkUpdateData.taskType;
+      if (bulkUpdateData.estimatedHours) updates.estimatedHours = parseFloat(bulkUpdateData.estimatedHours);
+      if (bulkUpdateData.figmaReady !== null) updates.figmaReady = bulkUpdateData.figmaReady;
+      if (bulkUpdateData.groomingComplete !== null) updates.groomingComplete = bulkUpdateData.groomingComplete;
+      if (bulkUpdateData.solutioningComplete !== null) updates.solutioningComplete = bulkUpdateData.solutioningComplete;
+      if (bulkUpdateData.needsTranslation !== null) updates.needsTranslation = bulkUpdateData.needsTranslation;
+      
+      if (Object.keys(updates).length === 0) {
+        setError('Please select at least one field to update');
+        return;
+      }
+      
+      const response = await storiesAPI.bulkUpdate(Array.from(selectedStories), updates, null);
+      setSuccessMessage(`Successfully updated ${response.data.updatedCount} story/stories`);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      setBulkUpdateDialogOpen(false);
+      setBulkUpdateData({
+        status: '',
+        priority: '',
+        assigneeId: '',
+        iterationId: '',
+        taskType: '',
+        estimatedHours: '',
+        figmaReady: null,
+        groomingComplete: null,
+        solutioningComplete: null,
+        needsTranslation: null,
+      });
+      setSelectedStories(new Set());
+      await fetchData();
+      if (selectedPI || selectedIteration) {
+        await loadOverlaps();
+      }
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to bulk update stories');
+    }
+  };
+  
+  const handleBulkExport = () => {
+    if (selectedStories.size === 0) {
+      setError('Please select at least one story to export');
+      return;
+    }
+    
+    const selectedStoriesData = stories.filter(s => selectedStories.has(s.id));
+    const exportData = selectedStoriesData.map(story => {
+      const epic = epics.find(e => e.id === story.epicId);
+      const assignee = employees.find(e => e.id === story.assigneeId);
+      const iteration = iterations.find(i => i.id === story.iterationId);
+      
+      return {
+        'Story Name': story.name,
+        'Description': story.description || '',
+        'Epic': epic?.name || '',
+        'Status': story.status,
+        'Priority': story.priority,
+        'Story Points': story.storyPoints || '',
+        'Assignee': assignee?.name || '',
+        'Iteration': iteration?.name || '',
+        'Task Type': story.taskType,
+        'Estimated Hours': story.estimatedHours || '',
+        'Figma Ready': story.figmaReady ? 'Yes' : 'No',
+        'Grooming Complete': story.groomingComplete ? 'Yes' : 'No',
+        'Solutioning Complete': story.solutioningComplete ? 'Yes' : 'No',
+        'Needs Translation': story.needsTranslation ? 'Yes' : 'No',
+        'Start Date': story.startDate || '',
+        'End Date': story.endDate || '',
+      };
+    });
+    
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stories');
+    XLSX.writeFile(wb, `bulk_export_${new Date().toISOString().split('T')[0]}.xlsx`);
+    setSuccessMessage(`Exported ${selectedStories.size} story/stories`);
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
+  
+  const handleBulkAutoAssign = async () => {
+    if (selectedStories.size === 0) {
+      setError('Please select at least one story to auto-assign');
+      return;
+    }
+    
+    try {
+      setBulkAutoAssigning(true);
+      setError(null);
+      setSuccessMessage(null);
+      
+      const selectedStoriesData = stories.filter(s => selectedStories.has(s.id));
+      
+      // Filter out stories that shouldn't be assigned
+      const assignableStories = selectedStoriesData.filter(story => {
+        // Skip if both are locked
+        if (story.assigneeLocked && story.iterationLocked) {
+          return false;
+        }
+        // Skip if backlog or completed
+        if (story.status === 'backlog' || story.status === 'completed') {
+          return false;
+        }
+        return true;
+      });
+      
+      if (assignableStories.length === 0) {
+        setError('No assignable stories selected. Stories must not be in backlog/completed status and cannot have both assignee and iteration locked.');
+        setBulkAutoAssigning(false);
+        return;
+      }
+      
+      const results = {
+        assigned: [],
+        failed: [],
+        skipped: [],
+      };
+      
+      // Auto-assign each story
+      for (const story of assignableStories) {
+        try {
+          const response = await autoAssignAPI.assignStory(
+            story.id,
+            story.assigneeId || null,
+            story.iterationId || null
+          );
+          
+          if (response.data.assigned) {
+            results.assigned.push({
+              storyName: story.name,
+              employeeName: response.data.assignment?.employeeName || 'Unknown',
+              dayInfo: response.data.assignment?.dayInfo || 'N/A',
+            });
+          } else {
+            results.failed.push({
+              storyName: story.name,
+              reason: response.data.message || 'Could not assign',
+            });
+          }
+        } catch (error) {
+          results.failed.push({
+            storyName: story.name,
+            reason: error.response?.data?.error || error.response?.data?.message || 'Failed to assign',
+          });
+        }
+      }
+      
+      // Build success message
+      let message = `Bulk Auto-Assign Complete:\n\n`;
+      message += `✅ Successfully assigned: ${results.assigned.length}\n`;
+      if (results.assigned.length > 0) {
+        message += results.assigned.map(a => `  • ${a.storyName} → ${a.employeeName} (${a.dayInfo})`).join('\n') + '\n\n';
+      }
+      
+      if (results.failed.length > 0) {
+        message += `❌ Failed to assign: ${results.failed.length}\n`;
+        message += results.failed.map(f => `  • ${f.storyName}: ${f.reason}`).join('\n') + '\n\n';
+      }
+      
+      if (selectedStoriesData.length - assignableStories.length > 0) {
+        message += `⏭️ Skipped (locked or invalid status): ${selectedStoriesData.length - assignableStories.length}`;
+      }
+      
+      setSuccessMessage(message);
+      setBulkAutoAssignDialogOpen(false);
+      setSelectedStories(new Set());
+      
+      // Refresh data
+      await fetchData();
+      if (selectedPI || selectedIteration) {
+        await loadOverlaps();
+      }
+      
+      setTimeout(() => setSuccessMessage(null), 10000);
+    } catch (error) {
+      setError(error.response?.data?.error || 'Failed to bulk auto-assign stories');
+    } finally {
+      setBulkAutoAssigning(false);
+    }
   };
 
   const handleClose = () => {
@@ -302,6 +616,7 @@ function AdvancedPlanningPage() {
           groomingComplete: formData.groomingComplete,
           solutioningComplete: formData.solutioningComplete,
           needsTranslation: formData.needsTranslation,
+          userId: null, // TODO: Add user context
           translationRequestDate: formData.translationRequestDate || null,
           translationExpectedDate: formData.translationExpectedDate || null,
           translationReceivedDate: formData.translationReceivedDate || null,
@@ -1567,6 +1882,12 @@ function AdvancedPlanningPage() {
           },
         }}
       >
+        <TableCell padding="checkbox">
+          <Checkbox
+            checked={selectedStories.has(story.id)}
+            onChange={() => handleSelectStory(story.id)}
+          />
+        </TableCell>
         <TableCell sx={{ fontWeight: 600 }}>{story.name}</TableCell>
         {viewMode === 'stories' && <TableCell>{epic?.name || '-'}</TableCell>}
         {viewMode === 'stories' && (
@@ -1720,21 +2041,522 @@ function AdvancedPlanningPage() {
     );
   };
 
+  // Helper function to check story readiness
+  const getStoryReadiness = (story) => {
+    const figma = story.figmaReady || false;
+    const grooming = story.groomingComplete || false;
+    const solutioning = story.solutioningComplete || false;
+    const readyCount = [figma, grooming, solutioning].filter(Boolean).length;
+    
+    if (readyCount === 3) return 'ready';
+    if (readyCount > 0) return 'partial';
+    return 'not-ready';
+  };
+
+  // Helper function to check translation status
+  const getTranslationStatus = (story) => {
+    if (!story.needsTranslation) return 'none';
+    if (story.translationReceivedDate) return 'complete';
+    if (story.translationExpectedDate && isAfter(new Date(), parseISO(story.translationExpectedDate))) {
+      return 'overdue';
+    }
+    if (story.translationRequestDate) return 'pending';
+    return 'needed';
+  };
+
+  // Helper function to check if story has overlap
+  const hasStoryOverlap = (story) => {
+    return overlapMap.has(story.id) && overlapMap.get(story.id).length > 0;
+  };
+
   const sortedStories = getSortedStories();
+  
+  // Calculate readiness metrics
+  const calculateReadinessMetrics = () => {
+    const relevantStories = sortedStories.filter(story => {
+      if (selectedPI) {
+        const storyIteration = iterations.find(i => i.id === story.iterationId);
+        if (!storyIteration || storyIteration.piId !== selectedPI) return false;
+      }
+      if (selectedIteration && story.iterationId !== selectedIteration) return false;
+      return true;
+    });
+
+    // Calculate relevant epics
+    let relevantEpics = epics;
+    if (selectedPI || selectedIteration) {
+      const relevantEpicIds = new Set(relevantStories.map(s => s.epicId).filter(Boolean));
+      relevantEpics = epics.filter(epic => relevantEpicIds.has(epic.id));
+    }
+
+    const total = relevantStories.length;
+    const totalEpics = relevantEpics.length;
+    let fullyReady = 0;
+    let partiallyReady = 0;
+    let notReady = 0;
+    let figmaReady = 0;
+    let groomingComplete = 0;
+    let solutioningComplete = 0;
+
+    relevantStories.forEach(story => {
+      const readiness = getStoryReadiness(story);
+      if (readiness === 'ready') fullyReady++;
+      else if (readiness === 'partial') partiallyReady++;
+      else notReady++;
+
+      if (story.figmaReady) figmaReady++;
+      if (story.groomingComplete) groomingComplete++;
+      if (story.solutioningComplete) solutioningComplete++;
+    });
+
+    return {
+      total,
+      totalEpics,
+      fullyReady,
+      partiallyReady,
+      notReady,
+      figmaReady,
+      groomingComplete,
+      solutioningComplete,
+      readinessPercentage: total > 0 ? Math.round((fullyReady / total) * 100) : 0,
+    };
+  };
+
+  const readinessMetrics = calculateReadinessMetrics();
+  
+  // Apply all filters
   const filteredStories = sortedStories.filter(story => {
+    // PI/Iteration filter
     if (selectedPI) {
       const storyIteration = iterations.find(i => i.id === story.iterationId);
       if (!storyIteration || storyIteration.piId !== selectedPI) return false;
     }
     if (selectedIteration && story.iterationId !== selectedIteration) return false;
+    
+    // Search filter
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      const storyName = (story.name || '').toLowerCase();
+      const storyDesc = (story.description || '').toLowerCase();
+      const epic = epics.find(e => e.id === story.epicId);
+      const epicName = (epic?.name || '').toLowerCase();
+      const assignee = employees.find(e => e.id === story.assigneeId);
+      const assigneeName = (assignee?.name || '').toLowerCase();
+      
+      if (!storyName.includes(query) && 
+          !storyDesc.includes(query) && 
+          !epicName.includes(query) && 
+          !assigneeName.includes(query)) {
+        return false;
+      }
+    }
+    
+    // Readiness filter
+    if (readinessFilter !== 'all') {
+      const readiness = getStoryReadiness(story);
+      if (readiness !== readinessFilter) return false;
+    }
+    
+    // Translation filter
+    if (translationFilter !== 'all') {
+      const translationStatus = getTranslationStatus(story);
+      if (translationStatus !== translationFilter) return false;
+    }
+    
+    // Overlap filter
+    if (overlapFilter !== 'all') {
+      const hasOverlap = hasStoryOverlap(story);
+      if (overlapFilter === 'has-overlap' && !hasOverlap) return false;
+      if (overlapFilter === 'no-overlap' && hasOverlap) return false;
+    }
+    
+    // Status filter
+    if (statusFilter !== 'all' && story.status !== statusFilter) {
+      return false;
+    }
+    
+    // Quick filter shortcuts
+    if (quickFilter) {
+      switch (quickFilter) {
+        case 'not-ready':
+          if (getStoryReadiness(story) === 'ready') return false;
+          break;
+        case 'overlaps':
+          if (!hasStoryOverlap(story)) return false;
+          break;
+        case 'translation-needed':
+          const transStatus = getTranslationStatus(story);
+          if (transStatus === 'none' || transStatus === 'complete') return false;
+          break;
+        case 'at-risk':
+          // Stories that are not ready OR have overlaps OR have overdue translations
+          const isReady = getStoryReadiness(story) === 'ready';
+          const hasOverlapRisk = hasStoryOverlap(story);
+          const transOverdue = getTranslationStatus(story) === 'overdue';
+          if (isReady && !hasOverlapRisk && !transOverdue) return false;
+          break;
+        default:
+          break;
+      }
+    }
+    
     return true;
   });
+  
+  // Clear all filters
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setReadinessFilter('all');
+    setTranslationFilter('all');
+    setOverlapFilter('all');
+    setStatusFilter('all');
+    setQuickFilter(null);
+  };
+  
+  // Apply quick filter
+  const applyQuickFilter = (filter) => {
+    if (quickFilter === filter) {
+      setQuickFilter(null);
+    } else {
+      setQuickFilter(filter);
+      // Auto-set related filters
+      switch (filter) {
+        case 'not-ready':
+          setReadinessFilter('not-ready');
+          break;
+        case 'overlaps':
+          setOverlapFilter('has-overlap');
+          break;
+        case 'translation-needed':
+          setTranslationFilter('pending');
+          break;
+        default:
+          break;
+      }
+    }
+  };
 
   return (
     <Box>
       <Box mb={3}>
         <Box display="flex" alignItems="center" gap={2} mb={2}>
           <Typography variant="h4">Advanced PI & Iteration Planning</Typography>
+          
+          {/* Readiness Score Dashboard */}
+          <Box sx={{ flexGrow: 1 }} />
+          <Box display="flex" gap={1} alignItems="center">
+            <DashboardIcon color="primary" />
+            <Typography variant="body2" color="text.secondary">
+              Readiness: <strong>{readinessMetrics.readinessPercentage}%</strong>
+            </Typography>
+          </Box>
+        </Box>
+        
+        {/* Readiness Score Dashboard Cards */}
+        <Grid container spacing={2} sx={{ mb: 3 }}>
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary" gutterBottom>
+                      Total Stories
+                    </Typography>
+                    <Typography variant="h4">{readinessMetrics.total}</Typography>
+                  </Box>
+                  <Box sx={{ bgcolor: 'primary.light', borderRadius: '50%', p: 1.5 }}>
+                    <ArticleIcon sx={{ color: 'primary.contrastText' }} />
+                  </Box>
+                </Box>
+                <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'divider' }}>
+                  <Typography variant="body2" color="text.secondary" gutterBottom>
+                    Total Epics
+                  </Typography>
+                  <Typography variant="h5">{readinessMetrics.totalEpics}</Typography>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid item xs={12} sm={6} md={3}>
+            <Card sx={{ border: '2px solid', borderColor: 'success.main' }}>
+              <CardContent>
+                <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary" gutterBottom>
+                      Fully Ready
+                    </Typography>
+                    <Typography variant="h4" color="success.main">
+                      {readinessMetrics.fullyReady}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {readinessMetrics.total > 0 ? Math.round((readinessMetrics.fullyReady / readinessMetrics.total) * 100) : 0}%
+                    </Typography>
+                  </Box>
+                  <CheckCircleIcon sx={{ color: 'success.main', fontSize: 40 }} />
+                </Box>
+                <LinearProgress 
+                  variant="determinate" 
+                  value={readinessMetrics.total > 0 ? (readinessMetrics.fullyReady / readinessMetrics.total) * 100 : 0} 
+                  color="success"
+                  sx={{ mt: 1, mb: 1.5 }}
+                />
+                <Box display="flex" gap={1.5} flexWrap="wrap" sx={{ mt: 1.5 }}>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <DesignServicesIcon fontSize="small" color="success" />
+                    <Typography variant="caption">{readinessMetrics.figmaReady}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <GroupIcon fontSize="small" color="success" />
+                    <Typography variant="caption">{readinessMetrics.groomingComplete}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <BuildIcon fontSize="small" color="success" />
+                    <Typography variant="caption">{readinessMetrics.solutioningComplete}</Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid item xs={12} sm={6} md={3}>
+            <Card sx={{ border: '2px solid', borderColor: 'warning.main' }}>
+              <CardContent>
+                <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary" gutterBottom>
+                      Partially Ready
+                    </Typography>
+                    <Typography variant="h4" color="warning.main">
+                      {readinessMetrics.partiallyReady}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {readinessMetrics.total > 0 ? Math.round((readinessMetrics.partiallyReady / readinessMetrics.total) * 100) : 0}%
+                    </Typography>
+                  </Box>
+                  <WarningIcon sx={{ color: 'warning.main', fontSize: 40 }} />
+                </Box>
+                <LinearProgress 
+                  variant="determinate" 
+                  value={readinessMetrics.total > 0 ? (readinessMetrics.partiallyReady / readinessMetrics.total) * 100 : 0} 
+                  color="warning"
+                  sx={{ mt: 1, mb: 1.5 }}
+                />
+                <Box display="flex" gap={1.5} flexWrap="wrap" sx={{ mt: 1.5 }}>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <DesignServicesIcon fontSize="small" color={readinessMetrics.figmaReady > 0 ? 'success' : 'disabled'} />
+                    <Typography variant="caption">{readinessMetrics.figmaReady}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <GroupIcon fontSize="small" color={readinessMetrics.groomingComplete > 0 ? 'success' : 'disabled'} />
+                    <Typography variant="caption">{readinessMetrics.groomingComplete}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <BuildIcon fontSize="small" color={readinessMetrics.solutioningComplete > 0 ? 'success' : 'disabled'} />
+                    <Typography variant="caption">{readinessMetrics.solutioningComplete}</Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid item xs={12} sm={6} md={3}>
+            <Card sx={{ border: '2px solid', borderColor: 'error.main' }}>
+              <CardContent>
+                <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
+                  <Box>
+                    <Typography variant="body2" color="text.secondary" gutterBottom>
+                      Not Ready
+                    </Typography>
+                    <Typography variant="h4" color="error.main">
+                      {readinessMetrics.notReady}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {readinessMetrics.total > 0 ? Math.round((readinessMetrics.notReady / readinessMetrics.total) * 100) : 0}%
+                    </Typography>
+                  </Box>
+                  <WarningIcon sx={{ color: 'error.main', fontSize: 40 }} />
+                </Box>
+                <LinearProgress 
+                  variant="determinate" 
+                  value={readinessMetrics.total > 0 ? (readinessMetrics.notReady / readinessMetrics.total) * 100 : 0} 
+                  color="error"
+                  sx={{ mt: 1, mb: 1.5 }}
+                />
+                <Box display="flex" gap={1.5} flexWrap="wrap" sx={{ mt: 1.5 }}>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <DesignServicesIcon fontSize="small" color="disabled" />
+                    <Typography variant="caption">{readinessMetrics.total - readinessMetrics.figmaReady}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <GroupIcon fontSize="small" color="disabled" />
+                    <Typography variant="caption">{readinessMetrics.total - readinessMetrics.groomingComplete}</Typography>
+                  </Box>
+                  <Box display="flex" alignItems="center" gap={0.5}>
+                    <BuildIcon fontSize="small" color="disabled" />
+                    <Typography variant="caption">{readinessMetrics.total - readinessMetrics.solutioningComplete}</Typography>
+                  </Box>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+        
+        {/* Search and Advanced Filters */}
+        <Box sx={{ mb: 2, p: 2, bgcolor: 'background.paper', borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
+          <Box display="flex" alignItems="center" gap={1} mb={2}>
+            <FilterListIcon color="primary" />
+            <Typography variant="h6">Search & Filters</Typography>
+            {(searchQuery || readinessFilter !== 'all' || translationFilter !== 'all' || overlapFilter !== 'all' || statusFilter !== 'all' || quickFilter) && (
+              <Button
+                size="small"
+                startIcon={<ClearIcon />}
+                onClick={clearAllFilters}
+                sx={{ ml: 'auto' }}
+              >
+                Clear All
+              </Button>
+            )}
+          </Box>
+          
+          {/* Search Bar */}
+          <TextField
+            fullWidth
+            placeholder="Search stories, epics, assignees..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            size="small"
+            sx={{ mb: 2 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+              endAdornment: searchQuery && (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={() => setSearchQuery('')}>
+                    <ClearIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ),
+            }}
+          />
+          
+          {/* Quick Action Filters */}
+          <Box display="flex" gap={1} flexWrap="wrap" mb={2}>
+            <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center', mr: 1 }}>
+              Quick Filters:
+            </Typography>
+            <Chip
+              label="Not Ready"
+              onClick={() => applyQuickFilter('not-ready')}
+              color={quickFilter === 'not-ready' ? 'error' : 'default'}
+              variant={quickFilter === 'not-ready' ? 'filled' : 'outlined'}
+              icon={<WarningIcon />}
+              clickable
+            />
+            <Chip
+              label="Has Overlaps"
+              onClick={() => applyQuickFilter('overlaps')}
+              color={quickFilter === 'overlaps' ? 'error' : 'default'}
+              variant={quickFilter === 'overlaps' ? 'filled' : 'outlined'}
+              icon={<WarningIcon />}
+              clickable
+            />
+            <Chip
+              label="Translation Needed"
+              onClick={() => applyQuickFilter('translation-needed')}
+              color={quickFilter === 'translation-needed' ? 'warning' : 'default'}
+              variant={quickFilter === 'translation-needed' ? 'filled' : 'outlined'}
+              icon={<TranslateIcon />}
+              clickable
+            />
+            <Chip
+              label="At Risk"
+              onClick={() => applyQuickFilter('at-risk')}
+              color={quickFilter === 'at-risk' ? 'error' : 'default'}
+              variant={quickFilter === 'at-risk' ? 'filled' : 'outlined'}
+              icon={<WarningIcon />}
+              clickable
+            />
+          </Box>
+          
+          {/* Advanced Filters */}
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={6} md={3}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Readiness Status</InputLabel>
+                <Select
+                  value={readinessFilter}
+                  onChange={(e) => setReadinessFilter(e.target.value)}
+                  label="Readiness Status"
+                >
+                  <MenuItem value="all">All</MenuItem>
+                  <MenuItem value="ready">Fully Ready</MenuItem>
+                  <MenuItem value="partial">Partially Ready</MenuItem>
+                  <MenuItem value="not-ready">Not Ready</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Translation Status</InputLabel>
+                <Select
+                  value={translationFilter}
+                  onChange={(e) => setTranslationFilter(e.target.value)}
+                  label="Translation Status"
+                >
+                  <MenuItem value="all">All</MenuItem>
+                  <MenuItem value="needed">Needs Translation</MenuItem>
+                  <MenuItem value="pending">Translation Pending</MenuItem>
+                  <MenuItem value="overdue">Translation Overdue</MenuItem>
+                  <MenuItem value="complete">Translation Complete</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Overlap Status</InputLabel>
+                <Select
+                  value={overlapFilter}
+                  onChange={(e) => setOverlapFilter(e.target.value)}
+                  label="Overlap Status"
+                >
+                  <MenuItem value="all">All</MenuItem>
+                  <MenuItem value="has-overlap">Has Overlaps</MenuItem>
+                  <MenuItem value="no-overlap">No Overlaps</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid item xs={12} sm={6} md={3}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Story Status</InputLabel>
+                <Select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  label="Story Status"
+                >
+                  <MenuItem value="all">All</MenuItem>
+                  <MenuItem value="backlog">Backlog</MenuItem>
+                  <MenuItem value="planned">Planned</MenuItem>
+                  <MenuItem value="inProgress">In Progress</MenuItem>
+                  <MenuItem value="completed">Completed</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+          </Grid>
+          
+          {/* Active Filters Summary */}
+          {(readinessFilter !== 'all' || translationFilter !== 'all' || overlapFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
+            <Box sx={{ mt: 2, p: 1.5, bgcolor: 'action.hover', borderRadius: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                Showing {filteredStories.length} of {readinessMetrics.total} stories
+                {searchQuery && ` matching "${searchQuery}"`}
+              </Typography>
+            </Box>
+          )}
+        </Box>
+        
+        {/* View Mode and Action Buttons */}
+        <Box display="flex" alignItems="center" gap={2} mb={2} mt={2}>
           <ToggleButtonGroup
             value={viewMode}
             exclusive
@@ -1850,6 +2672,51 @@ function AdvancedPlanningPage() {
             </Button>
           )}
         </Box>
+        {selectedStories.size > 0 && (
+          <Box display="flex" gap={2} alignItems="center" sx={{ mt: 2, p: 2, bgcolor: 'action.selected', borderRadius: 1 }}>
+            <Typography variant="body2" fontWeight={600}>
+              {selectedStories.size} story/stories selected
+            </Typography>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => setBulkUpdateDialogOpen(true)}
+            >
+              Bulk Update Readiness
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => setBulkAssignDialogOpen(true)}
+            >
+              Bulk Assign/Status
+            </Button>
+            <Button
+              variant="contained"
+              size="small"
+              color="primary"
+              startIcon={<AutoAwesomeIcon />}
+              onClick={() => setBulkAutoAssignDialogOpen(true)}
+            >
+              Bulk Auto-Assign
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<DownloadIcon />}
+              onClick={handleBulkExport}
+            >
+              Bulk Export
+            </Button>
+            <Button
+              variant="text"
+              size="small"
+              onClick={() => setSelectedStories(new Set())}
+            >
+              Clear Selection
+            </Button>
+          </Box>
+        )}
       </Box>
 
       {error && (
@@ -1902,6 +2769,13 @@ function AdvancedPlanningPage() {
           <Table>
             <TableHead>
               <TableRow>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    indeterminate={selectedStories.size > 0 && selectedStories.size < filteredStories.length}
+                    checked={filteredStories.length > 0 && selectedStories.size === filteredStories.length}
+                    onChange={handleSelectAll}
+                  />
+                </TableCell>
                 <TableCell>Name</TableCell>
                 <TableCell>
                   <TableSortLabel
@@ -2494,17 +3368,141 @@ function AdvancedPlanningPage() {
             )}
             
             {editing && (
-              <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">Dependencies</Typography>
-                  <Button
-                    size="small"
-                    startIcon={<AddIcon />}
-                    onClick={() => setAddDependencyOpen(true)}
-                  >
-                    Add Dependency
-                  </Button>
+              <>
+                {/* Notes/Comments Section */}
+                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                  <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <ArticleIcon /> Notes & Comments
+                  </Typography>
+                  
+                  {/* Add Note Form */}
+                  <Box sx={{ mb: 2 }}>
+                    <TextField
+                      fullWidth
+                      multiline
+                      rows={3}
+                      placeholder="Add a note, comment, or blocker..."
+                      value={newNote}
+                      onChange={(e) => setNewNote(e.target.value)}
+                      size="small"
+                    />
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={handleAddNote}
+                      disabled={!newNote.trim()}
+                      sx={{ mt: 1 }}
+                    >
+                      Add Note
+                    </Button>
+                  </Box>
+                  
+                  {/* Notes List */}
+                  {loadingNotes ? (
+                    <CircularProgress size={24} />
+                  ) : storyNotes.length > 0 ? (
+                    <Box>
+                      {storyNotes.map((note) => (
+                        <Box
+                          key={note.id}
+                          sx={{
+                            p: 1.5,
+                            mb: 1,
+                            bgcolor: 'background.default',
+                            borderRadius: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                          }}
+                        >
+                          <Box display="flex" justifyContent="space-between" alignItems="start" mb={0.5}>
+                            <Typography variant="caption" color="text.secondary">
+                              {note.authorName || 'Anonymous'} • {format(parseISO(note.createdAt), 'MMM dd, yyyy HH:mm')}
+                            </Typography>
+                            <IconButton
+                              size="small"
+                              onClick={() => handleDeleteNote(note.id)}
+                              sx={{ p: 0.5 }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
+                            {note.note}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      No notes yet. Add a note to track blockers, context, or updates.
+                    </Typography>
+                  )}
                 </Box>
+                
+                {/* Activity History Section */}
+                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                  <Typography variant="h6" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <DashboardIcon /> Activity History
+                  </Typography>
+                  
+                  {loadingActivity ? (
+                    <CircularProgress size={24} />
+                  ) : activityHistory.length > 0 ? (
+                    <Box>
+                      {activityHistory.map((activity) => (
+                        <Box
+                          key={activity.id}
+                          sx={{
+                            p: 1.5,
+                            mb: 1,
+                            bgcolor: 'background.default',
+                            borderRadius: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                          }}
+                        >
+                          <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                            {activity.userName || 'System'} • {format(parseISO(activity.createdAt), 'MMM dd, yyyy HH:mm')}
+                          </Typography>
+                          <Typography variant="body2">
+                            <strong>{activity.action}</strong>
+                            {activity.fieldName && (
+                              <>
+                                {' '}• <strong>{activity.fieldName}</strong>
+                                {activity.oldValue && activity.newValue && (
+                                  <>: "{activity.oldValue}" → "{activity.newValue}"</>
+                                )}
+                                {activity.oldValue && !activity.newValue && (
+                                  <>: "{activity.oldValue}" → (cleared)</>
+                                )}
+                                {!activity.oldValue && activity.newValue && (
+                                  <>: (empty) → "{activity.newValue}"</>
+                                )}
+                              </>
+                            )}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      No activity history yet.
+                    </Typography>
+                  )}
+                </Box>
+                
+                {/* Dependencies Section */}
+                <Box sx={{ mt: 3, p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                  <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                    <Typography variant="h6">Dependencies</Typography>
+                    <Button
+                      size="small"
+                      startIcon={<AddIcon />}
+                      onClick={() => setAddDependencyOpen(true)}
+                    >
+                      Add Dependency
+                    </Button>
+                  </Box>
                 
                 {loadingDependencies ? (
                   <CircularProgress size={24} />
@@ -2561,6 +3559,7 @@ function AdvancedPlanningPage() {
                   </Box>
                 )}
               </Box>
+              </>
             )}
           </Box>
         </DialogContent>
@@ -2568,6 +3567,196 @@ function AdvancedPlanningPage() {
           <Button onClick={handleClose}>Cancel</Button>
           <Button onClick={handleSubmit} variant="contained">
             {editing ? 'Update' : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Update Readiness Dialog */}
+      <Dialog open={bulkUpdateDialogOpen} onClose={() => setBulkUpdateDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Bulk Update Readiness Status</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <Typography variant="body2" color="text.secondary" gutterBottom>
+              Updating {selectedStories.size} story/stories
+            </Typography>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={bulkUpdateData.figmaReady === true}
+                  indeterminate={bulkUpdateData.figmaReady === null}
+                  onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, figmaReady: e.target.checked ? true : null })}
+                />
+              }
+              label="Figma Ready"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={bulkUpdateData.groomingComplete === true}
+                  indeterminate={bulkUpdateData.groomingComplete === null}
+                  onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, groomingComplete: e.target.checked ? true : null })}
+                />
+              }
+              label="Grooming Complete"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={bulkUpdateData.solutioningComplete === true}
+                  indeterminate={bulkUpdateData.solutioningComplete === null}
+                  onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, solutioningComplete: e.target.checked ? true : null })}
+                />
+              }
+              label="Solutioning Complete"
+            />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={bulkUpdateData.needsTranslation === true}
+                  indeterminate={bulkUpdateData.needsTranslation === null}
+                  onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, needsTranslation: e.target.checked ? true : null })}
+                />
+              }
+              label="Needs Translation"
+            />
+            <Alert severity="info" sx={{ mt: 2 }}>
+              Indeterminate checkboxes will not update that field. Checked = set to true, Unchecked = leave unchanged.
+            </Alert>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkUpdateDialogOpen(false)}>Cancel</Button>
+          <Button onClick={handleBulkUpdate} variant="contained">
+            Update
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Auto-Assign Dialog */}
+      <Dialog open={bulkAutoAssignDialogOpen} onClose={() => !bulkAutoAssigning && setBulkAutoAssignDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Bulk Auto-Assign Stories</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <Typography variant="body1" gutterBottom>
+              Auto-assign {selectedStories.size} selected story/stories to employees and iterations.
+            </Typography>
+            <Alert severity="info" sx={{ mt: 2 }}>
+              <Typography variant="body2" component="div">
+                <strong>How it works:</strong>
+                <ul style={{ marginTop: 8, marginBottom: 0, paddingLeft: 20 }}>
+                  <li>Stories will be automatically assigned to the best available employee and iteration</li>
+                  <li>Respects existing assignee/iteration if already set (unless locked)</li>
+                  <li>Considers capacity, priority, and dependencies</li>
+                  <li>Stories in backlog/completed status will be skipped</li>
+                  <li>Stories with both assignee and iteration locked will be skipped</li>
+                </ul>
+              </Typography>
+            </Alert>
+            {bulkAutoAssigning && (
+              <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 2 }}>
+                <CircularProgress size={24} />
+                <Typography variant="body2" color="text.secondary">
+                  Auto-assigning stories...
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkAutoAssignDialogOpen(false)} disabled={bulkAutoAssigning}>
+            Cancel
+          </Button>
+          <Button onClick={handleBulkAutoAssign} variant="contained" disabled={bulkAutoAssigning} startIcon={bulkAutoAssigning ? <CircularProgress size={16} /> : <AutoAwesomeIcon />}>
+            {bulkAutoAssigning ? 'Assigning...' : 'Auto-Assign'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Bulk Assign/Status Dialog */}
+      <Dialog open={bulkAssignDialogOpen} onClose={() => setBulkAssignDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Bulk Assign/Status Changes</DialogTitle>
+        <DialogContent>
+          <Box sx={{ pt: 2 }}>
+            <Typography variant="body2" color="text.secondary" gutterBottom>
+              Updating {selectedStories.size} story/stories
+            </Typography>
+            <TextField
+              fullWidth
+              select
+              label="Status"
+              value={bulkUpdateData.status}
+              onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, status: e.target.value })}
+              margin="normal"
+            >
+              <MenuItem value="">Leave unchanged</MenuItem>
+              <MenuItem value="backlog">Backlog</MenuItem>
+              <MenuItem value="planned">Planned</MenuItem>
+              <MenuItem value="inProgress">In Progress</MenuItem>
+              <MenuItem value="completed">Completed</MenuItem>
+            </TextField>
+            <TextField
+              fullWidth
+              label="Priority"
+              type="number"
+              value={bulkUpdateData.priority}
+              onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, priority: e.target.value })}
+              margin="normal"
+              helperText="Leave empty to keep unchanged"
+            />
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Assignee</InputLabel>
+              <Select
+                value={bulkUpdateData.assigneeId}
+                onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, assigneeId: e.target.value })}
+                label="Assignee"
+              >
+                <MenuItem value="">Leave unchanged</MenuItem>
+                {employees.map(emp => (
+                  <MenuItem key={emp.id} value={emp.id}>{emp.name}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth margin="normal">
+              <InputLabel>Iteration</InputLabel>
+              <Select
+                value={bulkUpdateData.iterationId}
+                onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, iterationId: e.target.value })}
+                label="Iteration"
+              >
+                <MenuItem value="">Leave unchanged</MenuItem>
+                {iterations.map(iter => (
+                  <MenuItem key={iter.id} value={iter.id}>ITR{iter.iterationNumber}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              fullWidth
+              select
+              label="Task Type"
+              value={bulkUpdateData.taskType}
+              onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, taskType: e.target.value })}
+              margin="normal"
+            >
+              <MenuItem value="">Leave unchanged</MenuItem>
+              <MenuItem value="development">Development</MenuItem>
+              <MenuItem value="maintenance">Maintenance</MenuItem>
+              <MenuItem value="improvement">Improvement</MenuItem>
+            </TextField>
+            <TextField
+              fullWidth
+              label="Estimated Hours"
+              type="number"
+              value={bulkUpdateData.estimatedHours}
+              onChange={(e) => setBulkUpdateData({ ...bulkUpdateData, estimatedHours: e.target.value })}
+              margin="normal"
+              helperText="Leave empty to keep unchanged"
+            />
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkAssignDialogOpen(false)}>Cancel</Button>
+          <Button onClick={handleBulkUpdate} variant="contained">
+            Update
           </Button>
         </DialogActions>
       </Dialog>
