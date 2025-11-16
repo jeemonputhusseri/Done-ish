@@ -3119,51 +3119,104 @@ function AdvancedPlanningPage() {
         </Box>
         
         {/* View Mode and Action Buttons */}
-        <Box display="flex" alignItems="center" gap={2} mb={2} mt={2}>
-          <ToggleButtonGroup
-            value={viewMode}
-            exclusive
-            onChange={(e, newMode) => newMode && setViewMode(newMode)}
-            size="small"
-          >
-            <ToggleButton value="stories">Stories Only</ToggleButton>
-            <ToggleButton value="combined">Combined View</ToggleButton>
-          </ToggleButtonGroup>
-          <ToggleButtonGroup
-            value={displayView}
-            exclusive
-            onChange={(e, newView) => newView && setDisplayView(newView)}
-            size="small"
-          >
-            <ToggleButton value="table">
-              <TableChartIcon sx={{ mr: 0.5 }} fontSize="small" />
-              Table
-            </ToggleButton>
-            <ToggleButton value="gantt">
-              <TimelineIcon sx={{ mr: 0.5 }} fontSize="small" />
-              Gantt
-            </ToggleButton>
-            <ToggleButton value="capacity">
-              <AssessmentIcon sx={{ mr: 0.5 }} fontSize="small" />
-              Capacity
-            </ToggleButton>
-          </ToggleButtonGroup>
-          <Button 
-            variant="outlined" 
-            size="small"
-            startIcon={<AddIcon />} 
-            onClick={() => handleOpenEpicDialog()}
-          >
-            Add Epic
-          </Button>
-          <Button 
-            variant="contained" 
-            size="small"
-            startIcon={<AddIcon />} 
-            onClick={() => handleOpen()}
-          >
-            Add Story
-          </Button>
+        <Box display="flex" alignItems="center" justifyContent="space-between" gap={2} mb={2} mt={2}>
+          <Box display="flex" alignItems="center" gap={2}>
+            <ToggleButtonGroup
+              value={displayView}
+              exclusive
+              onChange={(e, newView) => newView && setDisplayView(newView)}
+            >
+              <ToggleButton 
+                value="table"
+                sx={{
+                  '&.Mui-selected': {
+                    backgroundColor: '#2196f3',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: '#1976d2',
+                    },
+                  },
+                  '&:not(.Mui-selected)': {
+                    color: '#2196f3',
+                    borderColor: '#2196f3',
+                  },
+                }}
+              >
+                <TableChartIcon sx={{ mr: 0.5 }} />
+                Table
+              </ToggleButton>
+              <ToggleButton 
+                value="gantt"
+                sx={{
+                  '&.Mui-selected': {
+                    backgroundColor: '#4caf50',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: '#388e3c',
+                    },
+                  },
+                  '&:not(.Mui-selected)': {
+                    color: '#4caf50',
+                    borderColor: '#4caf50',
+                  },
+                }}
+              >
+                <TimelineIcon sx={{ mr: 0.5 }} />
+                Timeline
+              </ToggleButton>
+              <ToggleButton 
+                value="capacity"
+                sx={{
+                  '&.Mui-selected': {
+                    backgroundColor: '#ff9800',
+                    color: 'white',
+                    '&:hover': {
+                      backgroundColor: '#f57c00',
+                    },
+                  },
+                  '&:not(.Mui-selected)': {
+                    color: '#ff9800',
+                    borderColor: '#ff9800',
+                  },
+                }}
+              >
+                <AssessmentIcon sx={{ mr: 0.5 }} />
+                Capacity
+              </ToggleButton>
+            </ToggleButtonGroup>
+            <Button 
+              variant="contained" 
+              startIcon={<AddIcon />} 
+              onClick={() => handleOpenEpicDialog()}
+            >
+              Epic
+            </Button>
+            <Button 
+              variant="contained" 
+              startIcon={<AddIcon />} 
+              onClick={() => handleOpen()}
+            >
+              Story
+            </Button>
+          </Box>
+          <Box display="flex" alignItems="center" gap={2}>
+            <Button 
+              variant="outlined" 
+              size="small"
+              startIcon={<DownloadIcon />} 
+              onClick={handleExportToExcel}
+            >
+              Export Excel
+            </Button>
+            <Button 
+              variant="outlined" 
+              size="small"
+              startIcon={<UploadFileIcon />} 
+              onClick={() => setBulkImportOpen(true)}
+            >
+              Bulk Import
+            </Button>
+          </Box>
         </Box>
         <Box display="flex" gap={2} alignItems="center" flexWrap="wrap">
           <FormControl sx={{ minWidth: 200 }} size="small">
@@ -3227,20 +3280,6 @@ function AdvancedPlanningPage() {
             onClick={handleClearAssignments}
           >
             Clear Assignments {selectedPI ? '(PI)' : '(All)'}
-          </Button>
-          <Button 
-            variant="outlined" 
-            startIcon={<DownloadIcon />} 
-            onClick={handleExportToExcel}
-          >
-            Export Excel
-          </Button>
-          <Button 
-            variant="outlined" 
-            startIcon={<UploadFileIcon />} 
-            onClick={() => setBulkImportOpen(true)}
-          >
-            Bulk Import
           </Button>
           {(selectedPI || selectedIteration) && (
             <Button 
@@ -3379,6 +3418,16 @@ function AdvancedPlanningPage() {
       {/* Display View: Table */}
       {displayView === 'table' && (
         <>
+          <Box display="flex" alignItems="center" gap={2} mb={2}>
+            <ToggleButtonGroup
+              value={viewMode}
+              exclusive
+              onChange={(e, newMode) => newMode && setViewMode(newMode)}
+            >
+              <ToggleButton value="stories">Stories Only</ToggleButton>
+              <ToggleButton value="combined">Combined View</ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
           {viewMode === 'stories' ? (
             <TableContainer component={Paper}>
               <Table>
