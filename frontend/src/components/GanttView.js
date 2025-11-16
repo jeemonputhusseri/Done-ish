@@ -1050,7 +1050,7 @@ function GanttView({
                       flexShrink: 0,
                       position: 'sticky',
                       left: 0,
-                      zIndex: 10,
+                      zIndex: 30,
                       minHeight: rowHeight,
                     }}
                   >
