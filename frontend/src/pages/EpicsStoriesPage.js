@@ -1583,7 +1583,7 @@ function EpicsStoriesPage() {
     <Box>
       <Box mb={3}>
         <Box display="flex" alignItems="center" gap={2} mb={2}>
-          <Typography variant="h4">Epics & Stories</Typography>
+          <Typography variant="h4">Basic planning</Typography>
           <ToggleButtonGroup
             value={viewMode}
             exclusive

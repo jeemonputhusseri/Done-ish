@@ -292,7 +292,7 @@ function SettingsPage() {
                     onChange={() => handleTogglePageVisibility('/epics')}
                   />
                 }
-                label="Epics & Stories"
+                label="Basic planning"
               />
               <FormControlLabel
                 control={

@@ -34,7 +34,7 @@ const drawerWidth = 240;
 const menuItems = [
   { text: 'Dashboard', icon: <DashboardIcon />, path: '/' },
   { text: 'PI Planning', icon: <ViewKanbanIcon />, path: '/pi-planning' },
-  { text: 'Epics & Stories', icon: <WorkIcon />, path: '/epics' },
+  { text: 'Basic planning', icon: <WorkIcon />, path: '/epics' },
   { text: 'Advanced Planning', icon: <TimelineIcon />, path: '/advanced-planning' },
   { text: 'Analytics', icon: <AnalyticsIcon />, path: '/analytics' },
   { text: 'News', icon: <NewspaperIcon />, path: '/news' },
