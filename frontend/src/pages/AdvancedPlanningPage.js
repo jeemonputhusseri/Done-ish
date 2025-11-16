@@ -2285,7 +2285,7 @@ function AdvancedPlanningPage() {
                 {!readinessStatus.solutioning && <BuildIcon fontSize="small" color="warning" />}
               </Box>
             )}
-            {isReady && <CheckCircleIcon fontSize="small" color="success" />}
+            {isReady ? <CheckCircleIcon fontSize="small" color="success" /> : null}
           </Box>
         </TableCell>
         <TableCell>

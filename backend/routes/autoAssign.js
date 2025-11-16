@@ -31,29 +31,34 @@ router.post('/stories', async (req, res) => {
                              ELSE NULL 
                            END,
                            startDay = CASE 
-                             WHEN (iterationLocked = 1) THEN startDay 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN startDay 
                              ELSE NULL 
                            END,
                            endDay = CASE 
-                             WHEN (iterationLocked = 1) THEN endDay 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endDay 
                              ELSE NULL 
                            END,
                            startDate = CASE 
-                             WHEN (iterationLocked = 1) THEN startDate 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN startDate 
                              ELSE NULL 
                            END,
                            endDate = CASE 
-                             WHEN (iterationLocked = 1) THEN endDate 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endDate 
                              ELSE NULL 
                            END,
                            spansIterations = CASE 
-                             WHEN (iterationLocked = 1) THEN spansIterations 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN spansIterations 
                              ELSE 0 
                            END,
                            endIterationNumber = CASE 
-                             WHEN (iterationLocked = 1) THEN endIterationNumber 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endIterationNumber 
                              ELSE NULL 
-                           END
+                           END,
+                           translationExpectedDate = CASE 
+                             WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN translationExpectedDate 
+                             ELSE NULL 
+                           END,
+                           updatedAt = CURRENT_TIMESTAMP
                          WHERE status != 'completed'`;
         const clearParams = [];
         
@@ -1706,8 +1711,9 @@ router.post('/clear-assignments', async (req, res) => {
     // IMPORTANT: Do NOT clear assignments for locked stories
     // Locked stories should maintain their assignments
     // Clear assignee only if not locked, clear iteration only if not locked
-    // Date fields (startDate, endDate, startDay, endDay) are dependent on iteration,
-    // so they should only be preserved when iteration is locked, not when only assignee is locked
+    // Date fields (startDate, endDate, startDay, endDay) depend on BOTH assignee and iteration
+    // So dates should be cleared when EITHER assignee OR iteration is cleared
+    // Dates should only be preserved when BOTH assignee AND iteration are locked
     let query = `UPDATE stories 
                  SET assigneeId = CASE 
                      WHEN (assigneeLocked = 1) THEN assigneeId 
@@ -1718,31 +1724,35 @@ router.post('/clear-assignments', async (req, res) => {
                      ELSE NULL 
                    END,
                    startDay = CASE 
-                     WHEN (iterationLocked = 1) THEN startDay 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN startDay 
                      ELSE NULL 
                    END,
                    endDay = CASE 
-                     WHEN (iterationLocked = 1) THEN endDay 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endDay 
                      ELSE NULL 
                    END,
                    startDate = CASE 
-                     WHEN (iterationLocked = 1) THEN startDate 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN startDate 
                      ELSE NULL 
                    END,
                    endDate = CASE 
-                     WHEN (iterationLocked = 1) THEN endDate 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endDate 
                      ELSE NULL 
                    END,
                    spansIterations = CASE 
-                     WHEN (iterationLocked = 1) THEN spansIterations 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN spansIterations 
                      ELSE 0 
                    END,
                    endIterationNumber = CASE 
-                     WHEN (iterationLocked = 1) THEN endIterationNumber 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN endIterationNumber 
                      ELSE NULL 
-                   END
-                 WHERE status != 'completed'
-                 AND NOT (COALESCE(assigneeLocked, 0) = 1 AND COALESCE(iterationLocked, 0) = 1)`;
+                   END,
+                   translationExpectedDate = CASE 
+                     WHEN (assigneeLocked = 1 AND iterationLocked = 1) THEN translationExpectedDate 
+                     ELSE NULL 
+                   END,
+                   updatedAt = CURRENT_TIMESTAMP
+                 WHERE status != 'completed'`;
     const params = [];
     
     // If piId is provided, only clear assignments for that PI's stories
