@@ -3,6 +3,7 @@ const router = express.Router();
 const axios = require('axios');
 const { getDb } = require('../database/init');
 const { parseISO, format, isAfter, isBefore, addDays, startOfDay, differenceInDays } = require('date-fns');
+const logger = require('../utils/logger');
 
 // Keywords for news that could impact planning, features, or team availability
 // This is a general list - users can add specific keywords via stories/epics
@@ -102,7 +103,7 @@ function getLocationsFromConfig(db) {
     
     db.get("SELECT value FROM config WHERE key = ?", ['locations'], (err, row) => {
       if (err) {
-        console.error('Error fetching locations from config:', err);
+        logger.error('Error fetching locations from config:', err);
         resolve([]);
         return;
       }
@@ -116,7 +117,7 @@ function getLocationsFromConfig(db) {
         const locations = JSON.parse(row.value);
         resolve(Array.isArray(locations) ? locations : []);
       } catch (e) {
-        console.error('Error parsing locations from config:', e);
+        logger.error('Error parsing locations from config:', e);
         resolve([]);
       }
     });
@@ -157,7 +158,7 @@ async function getKeywordsFromStoriesAndEpics(db) {
         }
         
         const keywordArray = Array.from(keywords);
-        console.log(`Found ${keywordArray.length} unique keywords from stories/epics:`, keywordArray.slice(0, 10));
+        logger.info(`Found ${keywordArray.length} unique keywords from stories/epics:`, keywordArray.slice(0, 10));
         resolve(keywordArray);
       });
     });
@@ -202,7 +203,7 @@ const NEWS_SOURCES = [
               })));
             }
           } catch (err) {
-            console.error('Error fetching public headlines:', err.message);
+            logger.error('Error fetching public headlines:', err.message);
           }
         }
         
@@ -246,7 +247,7 @@ const NEWS_SOURCES = [
               allArticles.push(...intlArticles);
             }
           } catch (err) {
-            console.error('Error fetching international news:', err.message);
+            logger.error('Error fetching international news:', err.message);
           }
         }
         
@@ -308,7 +309,7 @@ const NEWS_SOURCES = [
                 })));
               }
             } catch (err) {
-              console.error(`Error fetching NewsAPI for local query "${query}":`, err.message);
+              logger.error(`Error fetching NewsAPI for local query "${query}":`, err.message);
             }
           }
         }
@@ -353,14 +354,14 @@ const NEWS_SOURCES = [
                 })));
               }
             } catch (err) {
-              console.error(`Error fetching NewsAPI for query "${query}":`, err.message);
+              logger.error(`Error fetching NewsAPI for query "${query}":`, err.message);
             }
           }
         }
         
         return allArticles;
       } catch (error) {
-        console.error('Error fetching from NewsAPI:', error.message);
+        logger.error('Error fetching from NewsAPI:', error.message);
         return [];
       }
     },
@@ -419,9 +420,9 @@ const NEWS_SOURCES = [
         }
         return [];
       } catch (error) {
-        console.error('Error fetching from Dev.to:', error.message);
+        logger.error('Error fetching from Dev.to:', error.message);
         if (error.response) {
-          console.error('Dev.to API response status:', error.response.status);
+          logger.error('Dev.to API response status:', error.response.status);
         }
         return [];
       }
@@ -469,7 +470,7 @@ const NEWS_SOURCES = [
             relevanceScore: calculateRelevanceScore(story.title + ' ' + (story.text || '')),
           }));
       } catch (error) {
-        console.error('Error fetching from Hacker News:', error.message);
+        logger.error('Error fetching from Hacker News:', error.message);
         return [];
       }
     },
@@ -532,7 +533,7 @@ const NEWS_SOURCES = [
           } catch (subErr) {
             // Only log non-429 errors (429 is rate limiting)
             if (subErr.response?.status !== 429) {
-              console.error(`Error fetching from r/${subreddit}:`, subErr.message);
+              logger.error(`Error fetching from r/${subreddit}:`, subErr.message);
             }
             // Continue to next subreddit even if one fails
           }
@@ -542,7 +543,7 @@ const NEWS_SOURCES = [
       } catch (error) {
         // Only log non-429 errors
         if (error.response?.status !== 429) {
-          console.error('Error fetching from Reddit:', error.message);
+          logger.error('Error fetching from Reddit:', error.message);
         }
         return [];
       }
@@ -627,14 +628,14 @@ const NEWS_SOURCES = [
           } catch (feedErr) {
             // Only log non-422 errors (422 is expected for RSS API issues)
             if (feedErr.response?.status !== 422) {
-              console.error(`Error fetching RSS feed ${feedUrl}:`, feedErr.message);
+              logger.error(`Error fetching RSS feed ${feedUrl}:`, feedErr.message);
             }
           }
         }
         
         return allArticles;
       } catch (error) {
-        console.error('Error fetching from Medium RSS:', error.message);
+        logger.error('Error fetching from Medium RSS:', error.message);
         return [];
       }
     },
@@ -706,7 +707,7 @@ const NEWS_SOURCES = [
       } catch (error) {
         // Only log non-422 errors (422 is expected for RSS API issues)
         if (error.response?.status !== 422) {
-          console.error('Error fetching from TechCrunch RSS:', error.message);
+          logger.error('Error fetching from TechCrunch RSS:', error.message);
         }
         return [];
       }
@@ -779,7 +780,7 @@ const NEWS_SOURCES = [
       } catch (error) {
         // Only log non-422 errors (422 is expected for RSS API issues)
         if (error.response?.status !== 422) {
-          console.error('Error fetching from InfoQ RSS:', error.message);
+          logger.error('Error fetching from InfoQ RSS:', error.message);
         }
         return [];
       }
@@ -842,7 +843,7 @@ const NEWS_SOURCES = [
         return [];
       } catch (error) {
         if (error.response?.status !== 422) {
-          console.error('Error fetching from BBC News RSS:', error.message);
+          logger.error('Error fetching from BBC News RSS:', error.message);
         }
         return [];
       }
@@ -905,7 +906,7 @@ const NEWS_SOURCES = [
         return [];
       } catch (error) {
         if (error.response?.status !== 422) {
-          console.error('Error fetching from Reuters RSS:', error.message);
+          logger.error('Error fetching from Reuters RSS:', error.message);
         }
         return [];
       }
@@ -968,7 +969,7 @@ const NEWS_SOURCES = [
         return [];
       } catch (error) {
         if (error.response?.status !== 422) {
-          console.error('Error fetching from The Guardian RSS:', error.message);
+          logger.error('Error fetching from The Guardian RSS:', error.message);
         }
         return [];
       }
@@ -1031,7 +1032,7 @@ const NEWS_SOURCES = [
         return [];
       } catch (error) {
         if (error.response?.status !== 422) {
-          console.error('Error fetching from CNN RSS:', error.message);
+          logger.error('Error fetching from CNN RSS:', error.message);
         }
         return [];
       }
@@ -1094,7 +1095,7 @@ const NEWS_SOURCES = [
         return [];
       } catch (error) {
         if (error.response?.status !== 422) {
-          console.error('Error fetching from AP News RSS:', error.message);
+          logger.error('Error fetching from AP News RSS:', error.message);
         }
         return [];
       }
@@ -1182,7 +1183,7 @@ function getNewsCategory(text) {
 async function getPlanningNews(db) {
   try {
     if (!db) {
-      console.error('Database not available for planning news');
+      logger.error('Database not available for planning news');
       return [];
     }
     
@@ -1202,7 +1203,7 @@ async function getPlanningNews(db) {
           [],
           (err, iterations) => {
             if (err) {
-              console.error('Database error in getPlanningNews:', err);
+              logger.error('Database error in getPlanningNews:', err);
               resolve([]); // Return empty array instead of rejecting
               return;
             }
@@ -1227,25 +1228,25 @@ async function getPlanningNews(db) {
                     iterationId: iter.id,
                   };
                 } catch (parseErr) {
-                  console.error('Error parsing iteration date:', parseErr);
+                  logger.error('Error parsing iteration date:', parseErr);
                   return null;
                 }
               }).filter(item => item !== null);
               
               resolve(planningNews);
             } catch (mapErr) {
-              console.error('Error mapping planning news:', mapErr);
+              logger.error('Error mapping planning news:', mapErr);
               resolve([]);
             }
           }
         );
       } catch (queryErr) {
-        console.error('Error executing planning news query:', queryErr);
+        logger.error('Error executing planning news query:', queryErr);
         resolve([]);
       }
     });
   } catch (error) {
-    console.error('Error fetching planning news:', error);
+    logger.error('Error fetching planning news:', error);
     return [];
   }
 }
@@ -1255,7 +1256,7 @@ router.get('/', async (req, res) => {
   try {
     const db = getDb();
     if (!db) {
-      console.error('Database not available');
+      logger.error('Database not available');
       return res.status(500).json({ error: 'Database not available' });
     }
     
@@ -1265,7 +1266,7 @@ router.get('/', async (req, res) => {
     // Fetch locations from config
     const locations = await getLocationsFromConfig(db);
     if (locations.length > 0) {
-      console.log(`Using locations for news filtering: ${locations.join(', ')}`);
+      logger.info(`Using locations for news filtering: ${locations.join(', ')}`);
     }
     
     // Get keywords from stories and epics
@@ -1279,12 +1280,12 @@ router.get('/', async (req, res) => {
     
     // Fetch from external sources with better error handling and logging
     const enabledSources = NEWS_SOURCES.filter(source => source.enabled);
-    console.log(`Fetching from ${enabledSources.length} enabled sources:`, enabledSources.map(s => s.name));
+    logger.info(`Fetching from ${enabledSources.length} enabled sources:`, enabledSources.map(s => s.name));
     
     // Log if NewsAPI is disabled
     const newsAPISource = NEWS_SOURCES.find(s => s.name === 'NewsAPI');
     if (newsAPISource && !newsAPISource.enabled) {
-      console.log('⚠️ NewsAPI is disabled - set NEWS_API_KEY environment variable to enable public/international/local news');
+      logger.info('⚠️ NewsAPI is disabled - set NEWS_API_KEY environment variable to enable public/international/local news');
     }
     
     const sourcePromises = enabledSources.map(async (source) => {
@@ -1295,11 +1296,11 @@ router.get('/', async (req, res) => {
           : await source.fetch();
         const count = Array.isArray(result) ? result.length : 0;
         sourceResults[source.name] = { success: true, count };
-        console.log(`✓ ${source.name}: ${count} articles`);
+        logger.info(`✓ ${source.name}: ${count} articles`);
         return result || [];
       } catch (err) {
         sourceResults[source.name] = { success: false, error: err.message };
-        console.error(`✗ ${source.name}: ${err.message}`);
+        logger.error(`✗ ${source.name}: ${err.message}`);
         return [];
       }
     });
@@ -1307,10 +1308,10 @@ router.get('/', async (req, res) => {
     try {
       const externalNews = await Promise.all(sourcePromises);
       const flattened = externalNews.flat().filter(item => item && item.title);
-      console.log(`Total external news items: ${flattened.length}`);
+      logger.info(`Total external news items: ${flattened.length}`);
       allNews.push(...flattened);
     } catch (err) {
-      console.error('Error fetching external news:', err.message);
+      logger.error('Error fetching external news:', err.message);
       // Continue even if external sources fail
     }
     
@@ -1319,15 +1320,15 @@ router.get('/', async (req, res) => {
       const planningNews = await getPlanningNews(db);
       if (Array.isArray(planningNews)) {
         const validPlanning = planningNews.filter(item => item && item.title);
-        console.log(`Internal planning news: ${validPlanning.length} items`);
+        logger.info(`Internal planning news: ${validPlanning.length} items`);
         allNews.push(...validPlanning);
       }
     } catch (err) {
-      console.error('Error fetching planning news:', err.message);
+      logger.error('Error fetching planning news:', err.message);
       // Continue even if planning news fails
     }
     
-    console.log(`Total news items before filtering: ${allNews.length}`);
+    logger.info(`Total news items before filtering: ${allNews.length}`);
     
     // Ensure all items have required fields
     const validNews = allNews.filter(item => {
@@ -1337,7 +1338,7 @@ router.get('/', async (req, res) => {
              item.title.trim().length > 0;
     });
     
-    console.log(`Valid news items: ${validNews.length}`);
+    logger.info(`Valid news items: ${validNews.length}`);
     
     // Filter by location if specified
     let locationFilteredNews = validNews;
@@ -1346,7 +1347,7 @@ router.get('/', async (req, res) => {
         const text = `${item.title} ${item.description || ''}`.toLowerCase();
         return text.includes(locationFilter.toLowerCase());
       });
-      console.log(`Location-filtered news items: ${locationFilteredNews.length}`);
+      logger.info(`Location-filtered news items: ${locationFilteredNews.length}`);
     }
     
     // Filter by keywords if specified
@@ -1357,7 +1358,7 @@ router.get('/', async (req, res) => {
         const text = `${item.title} ${item.description || ''}`.toLowerCase();
         return keywordArray.some(keyword => text.includes(keyword));
       });
-      console.log(`Keyword-filtered news items: ${keywordFilteredNews.length}`);
+      logger.info(`Keyword-filtered news items: ${keywordFilteredNews.length}`);
     }
     
     // Ensure all news items have a newsType (default to 'public' if not set)
@@ -1385,7 +1386,7 @@ router.get('/', async (req, res) => {
       typeFilteredNews = keywordFilteredNews.filter(item => {
         return item.newsType === newsTypeFilter;
       });
-      console.log(`News type-filtered items (${newsTypeFilter}): ${typeFilteredNews.length}`);
+      logger.info(`News type-filtered items (${newsTypeFilter}): ${typeFilteredNews.length}`);
     }
     
     // Sort by relevance score and date
@@ -1416,17 +1417,17 @@ router.get('/', async (req, res) => {
       }
     }
     
-    console.log(`Unique news items: ${uniqueNews.length}`);
-    console.log('Source breakdown:', sourceResults);
+    logger.info(`Unique news items: ${uniqueNews.length}`);
+    logger.info('Source breakdown:', sourceResults);
     
     // Limit to top 30 most relevant
     const finalNews = uniqueNews.slice(0, 30);
-    console.log(`Returning ${finalNews.length} news items`);
+    logger.info(`Returning ${finalNews.length} news items`);
     
     res.json(finalNews);
   } catch (error) {
-    console.error('Error fetching news:', error);
-    console.error('Error stack:', error.stack);
+    logger.error('Error fetching news:', error);
+    logger.error('Error stack:', error.stack);
     res.status(500).json({ error: 'Failed to fetch news', details: error.message });
   }
 });
@@ -1543,7 +1544,7 @@ router.get('/briefing', async (req, res) => {
     
     res.json(briefing);
   } catch (error) {
-    console.error('Error generating briefing:', error);
+    logger.error('Error generating briefing:', error);
     res.status(500).json({ error: 'Failed to generate briefing', details: error.message });
   }
 });

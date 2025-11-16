@@ -2,122 +2,99 @@ const express = require('express');
 const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../database/init');
+const { AppError, asyncHandler } = require('../middleware/errorHandler');
+const { promisifyDbAll, promisifyDbGet, promisifyDbRun } = require('../utils/dbHelpers');
 
 // Get all epics
-router.get('/', (req, res) => {
+router.get('/', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.all("SELECT * FROM epics ORDER BY priority, name", (err, rows) => {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    res.json(rows);
-  });
-});
+  const rows = await promisifyDbAll(db, "SELECT * FROM epics ORDER BY priority, name");
+  res.json(rows);
+}));
 
 // Get epic by ID
-router.get('/:id', (req, res) => {
+router.get('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.get("SELECT * FROM epics WHERE id = ?", [req.params.id], (err, row) => {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    if (!row) {
-      res.status(404).json({ error: 'Epic not found' });
-      return;
-    }
-    res.json(row);
-  });
-});
+  const row = await promisifyDbGet(db, "SELECT * FROM epics WHERE id = ?", [req.params.id]);
+  
+  if (!row) {
+    throw new AppError('Epic not found', 404, 'NOT_FOUND');
+  }
+  
+  res.json(row);
+}));
 
 // Create epic
-router.post('/', (req, res) => {
+router.post('/', asyncHandler(async (req, res) => {
   const db = getDb();
   const { name, description, priority, startDate, endDate, status, keywords } = req.body;
   
   if (!name) {
-    res.status(400).json({ error: 'Missing required fields' });
-    return;
+    throw new AppError('Missing required fields', 400, 'VALIDATION_ERROR');
   }
   
   const id = uuidv4();
   
-  db.run(
+  await promisifyDbRun(
+    db,
     "INSERT INTO epics (id, name, description, priority, startDate, endDate, status, keywords) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    [id, name, description || null, priority || 3, startDate || null, endDate || null, status || 'planned', keywords || null],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      db.get("SELECT * FROM epics WHERE id = ?", [id], (err, row) => {
-        res.status(201).json(row);
-      });
-    }
+    [id, name, description || null, priority || 3, startDate || null, endDate || null, status || 'planned', keywords || null]
   );
-});
+  
+  const row = await promisifyDbGet(db, "SELECT * FROM epics WHERE id = ?", [id]);
+  res.status(201).json(row);
+}));
 
 // Update epic
-router.put('/:id', (req, res) => {
+router.put('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
   const { name, description, priority, startDate, endDate, status, keywords } = req.body;
   
-  db.run(
+  const result = await promisifyDbRun(
+    db,
     `UPDATE epics 
      SET name = ?, description = ?, priority = ?, startDate = ?, endDate = ?, status = ?, keywords = ?, updatedAt = CURRENT_TIMESTAMP
      WHERE id = ?`,
-    [name, description, priority, startDate, endDate, status, keywords !== undefined ? keywords : null, req.params.id],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      if (this.changes === 0) {
-        res.status(404).json({ error: 'Epic not found' });
-        return;
-      }
-      db.get("SELECT * FROM epics WHERE id = ?", [req.params.id], (err, row) => {
-        res.json(row);
-      });
-    }
+    [name, description, priority, startDate, endDate, status, keywords !== undefined ? keywords : null, req.params.id]
   );
-});
+  
+  if (result.changes === 0) {
+    throw new AppError('Epic not found', 404, 'NOT_FOUND');
+  }
+  
+  const row = await promisifyDbGet(db, "SELECT * FROM epics WHERE id = ?", [req.params.id]);
+  res.json(row);
+}));
 
 // Delete epic
-router.delete('/:id', (req, res) => {
+router.delete('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.run("DELETE FROM epics WHERE id = ?", [req.params.id], function(err) {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    if (this.changes === 0) {
-      res.status(404).json({ error: 'Epic not found' });
-      return;
-    }
-    res.json({ message: 'Epic deleted successfully' });
-  });
-});
+  const result = await promisifyDbRun(db, "DELETE FROM epics WHERE id = ?", [req.params.id]);
+  
+  if (result.changes === 0) {
+    throw new AppError('Epic not found', 404, 'NOT_FOUND');
+  }
+  
+  res.json({ message: 'Epic deleted successfully' });
+}));
 
 // Add epic dependency (epic depends on another epic)
-router.post('/:id/dependencies', (req, res) => {
+router.post('/:id/dependencies', asyncHandler(async (req, res) => {
   const db = getDb();
   const { dependsOnEpicId } = req.body;
   
   if (!dependsOnEpicId) {
-    res.status(400).json({ error: 'Missing dependsOnEpicId' });
-    return;
+    throw new AppError('Missing dependsOnEpicId', 400, 'VALIDATION_ERROR');
   }
   
   // Prevent circular dependencies
   if (req.params.id === dependsOnEpicId) {
-    res.status(400).json({ error: 'Cannot depend on itself' });
-    return;
+    throw new AppError('Cannot depend on itself', 400, 'VALIDATION_ERROR');
   }
   
   // Check for circular dependency chain
-  db.all(
+  const rows = await promisifyDbAll(
+    db,
     `WITH RECURSIVE dep_chain AS (
       SELECT dependsOnEpicId FROM epicDependencies WHERE epicId = ?
       UNION ALL
@@ -125,74 +102,56 @@ router.post('/:id/dependencies', (req, res) => {
       INNER JOIN dep_chain dc ON ed.epicId = dc.dependsOnEpicId
     )
     SELECT 1 FROM dep_chain WHERE dependsOnEpicId = ?`,
-    [dependsOnEpicId, req.params.id],
-    (err, rows) => {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      
-      if (rows && rows.length > 0) {
-        res.status(400).json({ error: 'Circular dependency detected' });
-        return;
-      }
-      
-      const id = uuidv4();
-      
-      db.run(
-        "INSERT INTO epicDependencies (id, epicId, dependsOnEpicId) VALUES (?, ?, ?)",
-        [id, req.params.id, dependsOnEpicId],
-        function(err2) {
-          if (err2) {
-            if (err2.message.includes('UNIQUE')) {
-              res.status(400).json({ error: 'Dependency already exists' });
-            } else {
-              res.status(500).json({ error: err2.message });
-            }
-            return;
-          }
-          res.status(201).json({ message: 'Epic dependency added' });
-        }
-      );
-    }
+    [dependsOnEpicId, req.params.id]
   );
-});
+  
+  if (rows && rows.length > 0) {
+    throw new AppError('Circular dependency detected', 400, 'VALIDATION_ERROR');
+  }
+  
+  const id = uuidv4();
+  
+  try {
+    await promisifyDbRun(
+      db,
+      "INSERT INTO epicDependencies (id, epicId, dependsOnEpicId) VALUES (?, ?, ?)",
+      [id, req.params.id, dependsOnEpicId]
+    );
+    res.status(201).json({ message: 'Epic dependency added' });
+  } catch (err) {
+    if (err.message.includes('UNIQUE')) {
+      throw new AppError('Dependency already exists', 400, 'VALIDATION_ERROR');
+    }
+    throw err;
+  }
+}));
 
 // Get epic dependencies (epics this epic depends on)
-router.get('/:id/dependencies', (req, res) => {
+router.get('/:id/dependencies', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.all(
+  const rows = await promisifyDbAll(
+    db,
     `SELECT e.* FROM epics e 
      INNER JOIN epicDependencies ed ON e.id = ed.dependsOnEpicId 
      WHERE ed.epicId = ?`,
-    [req.params.id],
-    (err, rows) => {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      res.json(rows || []);
-    }
+    [req.params.id]
   );
-});
+  res.json(rows || []);
+}));
 
 // Remove epic dependency
-router.delete('/:id/dependencies/:dependencyId', (req, res) => {
+router.delete('/:id/dependencies/:dependencyId', asyncHandler(async (req, res) => {
   const db = getDb();
   const { dependencyId } = req.params;
   
-  db.run(
+  await promisifyDbRun(
+    db,
     "DELETE FROM epicDependencies WHERE epicId = ? AND dependsOnEpicId = ?",
-    [req.params.id, dependencyId],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      res.json({ message: 'Dependency removed' });
-    }
+    [req.params.id, dependencyId]
   );
-});
+  
+  res.json({ message: 'Dependency removed' });
+}));
 
 module.exports = router;
 

@@ -3,43 +3,35 @@ const router = express.Router();
 const { v4: uuidv4 } = require('uuid');
 const { parseISO, isAfter } = require('date-fns');
 const { getDb } = require('../database/init');
+const { AppError, asyncHandler } = require('../middleware/errorHandler');
+const { promisifyDbAll, promisifyDbGet, promisifyDbRun } = require('../utils/dbHelpers');
 
 // Get all PIs
-router.get('/', (req, res) => {
+router.get('/', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.all("SELECT * FROM pis ORDER BY startDate DESC", (err, rows) => {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    res.json(rows);
-  });
-});
+  const rows = await promisifyDbAll(db, "SELECT * FROM pis ORDER BY startDate DESC");
+  res.json(rows);
+}));
 
 // Get PI by ID
-router.get('/:id', (req, res) => {
+router.get('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.get("SELECT * FROM pis WHERE id = ?", [req.params.id], (err, row) => {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    if (!row) {
-      res.status(404).json({ error: 'PI not found' });
-      return;
-    }
-    res.json(row);
-  });
-});
+  const row = await promisifyDbGet(db, "SELECT * FROM pis WHERE id = ?", [req.params.id]);
+  
+  if (!row) {
+    throw new AppError('PI not found', 404, 'NOT_FOUND');
+  }
+  
+  res.json(row);
+}));
 
 // Create PI
-router.post('/', (req, res) => {
+router.post('/', asyncHandler(async (req, res) => {
   const db = getDb();
   const { name, startDate, endDate, objectives, status } = req.body;
   
   if (!name || !startDate || !endDate) {
-    res.status(400).json({ error: 'Missing required fields' });
-    return;
+    throw new AppError('Missing required fields', 400, 'VALIDATION_ERROR');
   }
   
   // Validate dates
@@ -48,38 +40,33 @@ router.post('/', (req, res) => {
     const end = parseISO(endDate);
     
     if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-      return;
+      throw new AppError('Invalid date format. Use YYYY-MM-DD', 400, 'VALIDATION_ERROR');
     }
     
     if (!isAfter(end, start)) {
-      res.status(400).json({ error: 'End date must be after start date' });
-      return;
+      throw new AppError('End date must be after start date', 400, 'VALIDATION_ERROR');
     }
   } catch (error) {
-    res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-    return;
+    if (error instanceof AppError) {
+      throw error;
+    }
+    throw new AppError('Invalid date format. Use YYYY-MM-DD', 400, 'VALIDATION_ERROR');
   }
   
   const id = uuidv4();
   
-  db.run(
+  await promisifyDbRun(
+    db,
     "INSERT INTO pis (id, name, startDate, endDate, objectives, status) VALUES (?, ?, ?, ?, ?, ?)",
-    [id, name, startDate, endDate, objectives || null, status || 'planned'],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      db.get("SELECT * FROM pis WHERE id = ?", [id], (err, row) => {
-        res.status(201).json(row);
-      });
-    }
+    [id, name, startDate, endDate, objectives || null, status || 'planned']
   );
-});
+  
+  const row = await promisifyDbGet(db, "SELECT * FROM pis WHERE id = ?", [id]);
+  res.status(201).json(row);
+}));
 
 // Update PI
-router.put('/:id', (req, res) => {
+router.put('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
   const { name, startDate, endDate, objectives, status } = req.body;
   
@@ -90,88 +77,63 @@ router.put('/:id', (req, res) => {
       const end = parseISO(endDate);
       
       if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-        res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-        return;
+        throw new AppError('Invalid date format. Use YYYY-MM-DD', 400, 'VALIDATION_ERROR');
       }
       
       if (!isAfter(end, start)) {
-        res.status(400).json({ error: 'End date must be after start date' });
-        return;
+        throw new AppError('End date must be after start date', 400, 'VALIDATION_ERROR');
       }
       
       // Check if iterations would be outside new date range
-      db.all("SELECT * FROM iterations WHERE piId = ?", [req.params.id], (err, iterations) => {
-        if (err) {
-          res.status(500).json({ error: err.message });
-          return;
-        }
+      const iterations = await promisifyDbAll(db, "SELECT * FROM iterations WHERE piId = ?", [req.params.id]);
+      
+      for (const iter of iterations) {
+        const iterStart = parseISO(iter.startDate);
+        const iterEnd = parseISO(iter.endDate);
         
-        for (const iter of iterations || []) {
-          const iterStart = parseISO(iter.startDate);
-          const iterEnd = parseISO(iter.endDate);
-          
-          if (iterStart < start || iterEnd > end) {
-            res.status(400).json({ 
-              error: `Cannot update PI dates: Iteration ${iter.iterationNumber} (${iter.startDate} to ${iter.endDate}) would be outside the new PI date range (${startDate} to ${endDate})` 
-            });
-            return;
-          }
+        if (iterStart < start || iterEnd > end) {
+          throw new AppError(
+            `Cannot update PI dates: Iteration ${iter.iterationNumber} (${iter.startDate} to ${iter.endDate}) would be outside the new PI date range (${startDate} to ${endDate})`,
+            400,
+            'VALIDATION_ERROR'
+          );
         }
-        
-        // Proceed with update
-        updatePI();
-      });
-      return;
+      }
     } catch (error) {
-      res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
-      return;
+      if (error instanceof AppError) {
+        throw error;
+      }
+      throw new AppError('Invalid date format. Use YYYY-MM-DD', 400, 'VALIDATION_ERROR');
     }
   }
   
-  function updatePI() {
-    db.run(
+  const result = await promisifyDbRun(
+    db,
     `UPDATE pis 
      SET name = ?, startDate = ?, endDate = ?, objectives = ?, status = ?, updatedAt = CURRENT_TIMESTAMP
      WHERE id = ?`,
-    [name, startDate, endDate, objectives, status, req.params.id],
-    function(err) {
-      if (err) {
-        res.status(500).json({ error: err.message });
-        return;
-      }
-      if (this.changes === 0) {
-        res.status(404).json({ error: 'PI not found' });
-        return;
-      }
-      db.get("SELECT * FROM pis WHERE id = ?", [req.params.id], (err, row) => {
-        if (err) {
-          res.status(500).json({ error: err.message });
-          return;
-        }
-        res.json(row);
-      });
-    }
+    [name, startDate, endDate, objectives, status, req.params.id]
   );
+  
+  if (result.changes === 0) {
+    throw new AppError('PI not found', 404, 'NOT_FOUND');
   }
   
-  updatePI();
-});
+  const row = await promisifyDbGet(db, "SELECT * FROM pis WHERE id = ?", [req.params.id]);
+  res.json(row);
+}));
 
 // Delete PI
-router.delete('/:id', (req, res) => {
+router.delete('/:id', asyncHandler(async (req, res) => {
   const db = getDb();
-  db.run("DELETE FROM pis WHERE id = ?", [req.params.id], function(err) {
-    if (err) {
-      res.status(500).json({ error: err.message });
-      return;
-    }
-    if (this.changes === 0) {
-      res.status(404).json({ error: 'PI not found' });
-      return;
-    }
-    res.json({ message: 'PI deleted successfully' });
-  });
-});
+  const result = await promisifyDbRun(db, "DELETE FROM pis WHERE id = ?", [req.params.id]);
+  
+  if (result.changes === 0) {
+    throw new AppError('PI not found', 404, 'NOT_FOUND');
+  }
+  
+  res.json({ message: 'PI deleted successfully' });
+}));
 
 module.exports = router;
 

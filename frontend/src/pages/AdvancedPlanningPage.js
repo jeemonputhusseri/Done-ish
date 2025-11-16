@@ -82,6 +82,8 @@ import CapacityHeatmap from '../components/CapacityHeatmap';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import TableChartIcon from '@mui/icons-material/TableChart';
 import AssessmentIcon from '@mui/icons-material/Assessment';
+import { isWorkingDay, findNextWorkingDay, calculateWorkingDays, calculateEndDateFromHours } from '../utils/dateUtils';
+import { useAdvancedPlanning } from '../hooks/useAdvancedPlanning';
 
 // Status colors
 const epicStatusColors = {
@@ -98,116 +100,31 @@ const storyStatusColors = {
   completed: 'success',
 };
 
-// Utility function to check if a date is a working day (not weekend, holiday, or leave)
-const isWorkingDay = (date, holidays = [], leaves = [], employeeId = null) => {
-  const dateStr = format(date, 'yyyy-MM-dd');
-  
-  // Check if weekend (Saturday = 6, Sunday = 0)
-  if (isWeekend(date)) {
-    return false;
-  }
-  
-  // Check if holiday
-  const isHoliday = holidays.some(h => {
-    const hDate = parseISO(h.date);
-    if (h.recurring) {
-      // Recurring holiday - check month and day
-      return format(hDate, 'MM-dd') === format(date, 'MM-dd');
-    }
-    return format(hDate, 'yyyy-MM-dd') === dateStr;
-  });
-  if (isHoliday) {
-    return false;
-  }
-  
-  // Check if employee is on leave
-  if (employeeId) {
-    const isOnLeave = leaves.some(leave => {
-      if (leave.employeeId !== employeeId) return false;
-      const leaveStart = parseISO(leave.startDate);
-      const leaveEnd = parseISO(leave.endDate);
-      return date >= startOfDay(leaveStart) && date <= startOfDay(leaveEnd);
-    });
-    if (isOnLeave) {
-      return false;
-    }
-  }
-  
-  return true;
-};
-
-// Find the next working day from a given date
-const findNextWorkingDay = (date, holidays = [], leaves = [], employeeId = null, maxDays = 30) => {
-  let currentDate = startOfDay(date);
-  let daysChecked = 0;
-  
-  while (daysChecked < maxDays) {
-    if (isWorkingDay(currentDate, holidays, leaves, employeeId)) {
-      return currentDate;
-    }
-    currentDate = addDays(currentDate, 1);
-    daysChecked++;
-  }
-  
-  return null; // No working day found within maxDays
-};
-
-// Calculate working days between two dates
-const calculateWorkingDays = (startDate, endDate, holidays = [], leaves = [], employeeId = null) => {
-  const start = startOfDay(parseISO(startDate));
-  const end = startOfDay(parseISO(endDate));
-  const allDays = eachDayOfInterval({ start, end });
-  
-  return allDays.filter(day => isWorkingDay(day, holidays, leaves, employeeId)).length;
-};
-
-// Calculate end date from start date and estimated hours
-const calculateEndDateFromHours = (startDate, estimatedHours, employeeDailyCapacity = 8, holidays = [], leaves = [], employeeId = null) => {
-  if (!estimatedHours || estimatedHours <= 0) {
-    return null;
-  }
-  
-  const daysNeeded = Math.ceil(estimatedHours / employeeDailyCapacity);
-  const start = startOfDay(parseISO(startDate));
-  
-  // Ensure start date is a working day
-  let currentDate = isWorkingDay(start, holidays, leaves, employeeId) 
-    ? start 
-    : findNextWorkingDay(start, holidays, leaves, employeeId);
-  
-  if (!currentDate) {
-    return null;
-  }
-  
-  // Count working days
-  let workingDaysCounted = 1; // Start date counts as day 1
-  let current = addDays(currentDate, 1);
-  
-  while (workingDaysCounted < daysNeeded) {
-    if (isWorkingDay(current, holidays, leaves, employeeId)) {
-      workingDaysCounted++;
-    }
-    current = addDays(current, 1);
-  }
-  
-  // Ensure end date is a working day (move back if needed)
-  current = addDays(current, -1);
-  while (!isWorkingDay(current, holidays, leaves, employeeId)) {
-    current = addDays(current, -1);
-  }
-  
-  return format(current, 'yyyy-MM-dd');
-};
-
 function AdvancedPlanningPage() {
-  const [stories, setStories] = useState([]);
-  const [epics, setEpics] = useState([]);
-  const [employees, setEmployees] = useState([]);
-  const [iterations, setIterations] = useState([]);
-  const [pis, setPis] = useState([]);
+  // Use custom hook for data management
+  const {
+    stories,
+    setStories,
+    epics,
+    setEpics,
+    employees,
+    setEmployees,
+    iterations,
+    setIterations,
+    pis,
+    setPis,
+    leaves,
+    setLeaves,
+    holidays,
+    setHolidays,
+    loading,
+    error: dataError,
+    fetchData,
+    saveScrollPosition,
+  } = useAdvancedPlanning();
+  
   const [selectedPI, setSelectedPI] = useState('');
   const [selectedIteration, setSelectedIteration] = useState('');
-  const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState(null);
@@ -281,10 +198,6 @@ function AdvancedPlanningPage() {
   const [loadingOverlaps, setLoadingOverlaps] = useState(false);
   const [overlapMap, setOverlapMap] = useState(new Map()); // storyId -> overlap info
   
-  // Leaves and holidays for capacity tracking
-  const [leaves, setLeaves] = useState([]);
-  const [holidays, setHolidays] = useState([]);
-  
   // Advanced filtering and search state
   const [searchQuery, setSearchQuery] = useState('');
   const [readinessFilter, setReadinessFilter] = useState('all'); // 'all', 'ready', 'partial', 'not-ready'
@@ -319,120 +232,20 @@ function AdvancedPlanningPage() {
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
-  // Scroll position preservation with lock mechanism
-  const scrollPositionRef = useRef({ top: 0, left: 0 });
-  const scrollLockRef = useRef(false);
-  const scrollRestoreTimeoutRef = useRef(null);
-
-  // Lock scroll position during updates
-  const lockScroll = () => {
-    scrollPositionRef.current = {
-      top: window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop,
-      left: window.pageXOffset || document.documentElement.scrollLeft || document.body.scrollLeft,
-    };
-    scrollLockRef.current = true;
-    
-    // Prevent scroll during updates
-    const preventScroll = (e) => {
-      if (scrollLockRef.current) {
-        window.scrollTo(scrollPositionRef.current.left, scrollPositionRef.current.top);
-      }
-    };
-    
-    window.addEventListener('scroll', preventScroll, { passive: false });
-    
-    // Restore scroll after a short delay
-    if (scrollRestoreTimeoutRef.current) {
-      clearTimeout(scrollRestoreTimeoutRef.current);
-    }
-    
-    scrollRestoreTimeoutRef.current = setTimeout(() => {
-      scrollLockRef.current = false;
-      window.removeEventListener('scroll', preventScroll);
-      // Final scroll restoration
-      requestAnimationFrame(() => {
-        window.scrollTo({
-          left: scrollPositionRef.current.left,
-          top: scrollPositionRef.current.top,
-          behavior: 'instant'
-        });
-      });
-    }, 100);
-  };
-
-  // Restore scroll position synchronously before paint
-  useLayoutEffect(() => {
-    if (scrollLockRef.current) {
-      window.scrollTo({
-        left: scrollPositionRef.current.left,
-        top: scrollPositionRef.current.top,
-        behavior: 'instant'
-      });
-    }
-  });
-
-  // Save scroll position before any data updates
-  const saveScrollPosition = () => {
-    scrollPositionRef.current = {
-      top: window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop,
-      left: window.pageXOffset || document.documentElement.scrollLeft || document.body.scrollLeft,
-    };
-    lockScroll();
-  };
-
+  // Load overlaps if PI/Iteration is selected
   useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async (preserveScroll = false) => {
-    try {
-      // Save scroll position if requested - do this BEFORE any state changes
-      if (preserveScroll) {
-        saveScrollPosition();
-      }
-      
-      // Don't set loading to true if preserving scroll - it causes re-render and scroll jump
-      if (!preserveScroll) {
-        setLoading(true);
-      }
-      
-      const [storiesRes, epicsRes, employeesRes, leavesRes, holidaysRes] = await Promise.all([
-        storiesAPI.getAll(),
-        epicsAPI.getAll(),
-        employeesAPI.getAll(),
-        leavesAPI.getAll(),
-        holidaysAPI.getAll(),
-      ]);
-      
-      // Update state in a batch to minimize re-renders
-      setStories(storiesRes.data);
-      setEpics(epicsRes.data);
-      setEmployees(employeesRes.data);
-      setLeaves(leavesRes.data);
-      setHolidays(holidaysRes.data);
-      
-      // Fetch all iterations and PIs
-      const allIterations = [];
-      const pisRes = await pisAPI.getAll();
-      setPis(pisRes.data);
-      for (const pi of pisRes.data) {
-        const iterRes = await iterationsAPI.getAll(pi.id);
-        allIterations.push(...iterRes.data);
-      }
-      setIterations(allIterations);
-      
-      // Load overlaps if PI/Iteration is selected
-      if (selectedPI || selectedIteration) {
-        await loadOverlaps();
-      }
-    } catch (error) {
-      setError('Failed to fetch data');
-    } finally {
-      if (!preserveScroll) {
-        setLoading(false);
-      }
+    if (selectedPI || selectedIteration) {
+      loadOverlaps();
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPI, selectedIteration]);
+  
+  // Also handle dataError from hook
+  useEffect(() => {
+    if (dataError) {
+      setError(dataError);
+    }
+  }, [dataError]);
   
   const loadOverlaps = async () => {
     try {

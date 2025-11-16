@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const { initDatabase } = require('./database/init');
+const logger = require('./utils/logger');
+const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const employeeRoutes = require('./routes/employees');
 const piRoutes = require('./routes/pis');
 const iterationRoutes = require('./routes/iterations');
@@ -51,7 +53,13 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'PI Planning API is running' });
 });
 
+// 404 handler (must be before error handler)
+app.use(notFoundHandler);
+
+// Error handling middleware (must be last)
+app.use(errorHandler);
+
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+  logger.info(`Server is running on port ${PORT}`);
 });
 

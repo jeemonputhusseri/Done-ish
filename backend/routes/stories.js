@@ -4,6 +4,8 @@ const { v4: uuidv4 } = require('uuid');
 const { parseISO, format, eachDayOfInterval } = require('date-fns');
 const { getDb } = require('../database/init');
 const { findAvailableDays, getEmployeeStorySchedule } = require('../utils/dayScheduler');
+const logger = require('../utils/logger');
+const { AppError, asyncHandler } = require('../middleware/errorHandler');
 
 // Get all stories
 router.get('/', (req, res) => {
@@ -363,7 +365,7 @@ router.put('/:id', async (req, res) => {
           }
         }
       } catch (error) {
-        console.error('Error auto-calculating days for story:', error);
+        logger.error('Error auto-calculating days for story:', error);
         // Continue without auto-calculating if there's an error
       }
     }
@@ -439,17 +441,17 @@ router.put('/:id', async (req, res) => {
       ],
       async function(err) {
         if (err) {
-          console.error('Database update error:', err);
+          logger.error('Database update error:', err);
           res.status(500).json({ error: err.message });
           return;
         }
         if (this.changes === 0) {
-          console.warn('No rows updated for story:', req.params.id);
+          logger.warn('No rows updated for story:', req.params.id);
           res.status(404).json({ error: 'Story not found or no changes made' });
           return;
         }
         
-        console.log(`Story ${req.params.id} updated successfully. Changes: ${this.changes}`);
+        logger.info(`Story ${req.params.id} updated successfully. Changes: ${this.changes}`);
         
         // Trigger replanning if priority changed
         if (priorityChanged && employeeId && piId) {
@@ -459,29 +461,29 @@ router.put('/:id', async (req, res) => {
               try {
                 const axios = require('axios');
                 await axios.post(`http://localhost:5000/api/auto-assign/replan/${employeeId}`, { piId });
-                console.log(`Replanned assignments for employee ${employeeId}`);
+                logger.info(`Replanned assignments for employee ${employeeId}`);
               } catch (err) {
-                console.error('Replan failed:', err);
+                logger.error('Replan failed:', err);
               }
             }, 100);
           } catch (error) {
-            console.error('Error triggering replan:', error);
+            logger.error('Error triggering replan:', error);
           }
         }
 
         // Return updated story
         db.get("SELECT * FROM stories WHERE id = ?", [req.params.id], (err, row) => {
           if (err) {
-            console.error('Error fetching updated story:', err);
+            logger.error('Error fetching updated story:', err);
             res.status(500).json({ error: 'Failed to fetch updated story' });
             return;
           }
           if (!row) {
-            console.error('Updated story not found:', req.params.id);
+            logger.error('Updated story not found:', req.params.id);
             res.status(404).json({ error: 'Updated story not found' });
             return;
           }
-          console.log('Returning updated story:', row.id, 'startDate:', row.startDate, 'endDate:', row.endDate);
+          logger.info('Returning updated story:', row.id, 'startDate:', row.startDate, 'endDate:', row.endDate);
           res.json(row);
         });
       }
@@ -860,7 +862,7 @@ function logStoryActivity(db, storyId, action, fieldName, oldValue, newValue, us
     [id, storyId, action, fieldName, oldValue ? String(oldValue) : null, newValue ? String(newValue) : null, userId || null],
     (err) => {
       if (err) {
-        console.error('Error logging activity:', err);
+          logger.error('Error logging activity:', err);
       }
     }
   );

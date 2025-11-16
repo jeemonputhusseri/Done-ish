@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDb } = require('../database/init');
+const logger = require('../utils/logger');
 
 // Get all table names
 router.get('/tables', (req, res) => {
@@ -8,7 +9,7 @@ router.get('/tables', (req, res) => {
   
   db.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name", (err, rows) => {
     if (err) {
-      console.error('Error fetching tables:', err);
+      logger.error('Error fetching tables:', err);
       return res.status(500).json({ error: 'Failed to fetch tables' });
     }
     
@@ -28,7 +29,7 @@ router.get('/tables/:tableName/schema', (req, res) => {
   
   db.all(`PRAGMA table_info(${tableName})`, (err, rows) => {
     if (err) {
-      console.error('Error fetching table schema:', err);
+      logger.error('Error fetching table schema:', err);
       return res.status(500).json({ error: 'Failed to fetch table schema' });
     }
     
@@ -50,7 +51,7 @@ router.get('/tables/:tableName/data', (req, res) => {
   // Get total count
   db.get(`SELECT COUNT(*) as count FROM ${tableName}`, (err, countRow) => {
     if (err) {
-      console.error('Error counting rows:', err);
+      logger.error('Error counting rows:', err);
       return res.status(500).json({ error: 'Failed to count rows' });
     }
     
@@ -60,7 +61,7 @@ router.get('/tables/:tableName/data', (req, res) => {
       [parseInt(limit), parseInt(offset)],
       (err, rows) => {
         if (err) {
-          console.error('Error fetching table data:', err);
+          logger.error('Error fetching table data:', err);
           return res.status(500).json({ error: 'Failed to fetch table data' });
         }
         
@@ -92,7 +93,7 @@ router.post('/query', (req, res) => {
   
   db.all(query, (err, rows) => {
     if (err) {
-      console.error('Error executing query:', err);
+      logger.error('Error executing query:', err);
       return res.status(500).json({ error: err.message });
     }
     

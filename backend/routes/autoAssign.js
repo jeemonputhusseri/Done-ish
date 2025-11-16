@@ -4,6 +4,7 @@ const { getDb } = require('../database/init');
 const { parseISO, format, eachDayOfInterval, isAfter, addDays } = require('date-fns');
 const { getCapacityForIteration } = require('../utils/capacityCalculator');
 const { getEmployeeStorySchedule, findAvailableDays, isWorkingDay } = require('../utils/dayScheduler');
+const logger = require('../utils/logger');
 
 // Auto-assign stories to developers across PI iterations with day-level scheduling
 router.post('/stories', async (req, res) => {
@@ -18,7 +19,7 @@ router.post('/stories', async (req, res) => {
 
     // If replanAll is true, clear assignments first (respecting locks)
     if (replanAll) {
-      console.log('Replan All requested - clearing assignments first (respecting locks)...');
+      logger.info('Replan All requested - clearing assignments first (respecting locks)...');
       
       try {
         let clearQuery = `UPDATE stories 
@@ -75,16 +76,16 @@ router.post('/stories', async (req, res) => {
         await new Promise((resolve, reject) => {
           db.run(clearQuery, clearParams, function(err) {
             if (err) {
-              console.error('Error clearing assignments for replan:', err);
+              logger.error('Error clearing assignments for replan:', err);
               reject(err);
             } else {
-              console.log(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
+              logger.info(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
               resolve();
             }
           });
         });
       } catch (clearError) {
-        console.error('Error during clear operation:', clearError);
+        logger.error('Error during clear operation:', clearError);
         res.status(500).json({ error: `Failed to clear assignments: ${clearError.message}` });
         return;
       }
@@ -139,22 +140,22 @@ router.post('/stories', async (req, res) => {
     query += " ORDER BY COALESCE(e.priority, 999) ASC, s.priority ASC, s.createdAt ASC";
     
     // Log the query for debugging
-    console.log('Auto-assign query:', query);
-    console.log('Query params:', params);
+    logger.info('Auto-assign query:', query);
+    logger.info('Query params:', params);
     
     db.all(query, params, async (err, stories) => {
       if (err) {
-        console.error('Query error:', err);
+        logger.error('Query error:', err);
         res.status(500).json({ error: err.message });
         return;
       }
       
-      console.log(`Found ${stories.length} stories for planning`);
+      logger.info(`Found ${stories.length} stories for planning`);
       
       // Log all story names for debugging
       if (stories.length > 0) {
-        console.log('Stories found:', stories.map(s => s.name).join(', '));
-        console.log('Sample story:', {
+        logger.info('Stories found:', stories.map(s => s.name).join(', '));
+        logger.info('Sample story:', {
           id: stories[0].id,
           name: stories[0].name,
           status: stories[0].status,
@@ -167,7 +168,7 @@ router.post('/stories', async (req, res) => {
         // Check if "fasdfas" is in the list
         const fasdfasStory = stories.find(s => s.name && s.name.toLowerCase().includes('fasdfas'));
         if (fasdfasStory) {
-          console.log('✓ Found "fasdfas" in stories list:', {
+          logger.info('✓ Found "fasdfas" in stories list:', {
             id: fasdfasStory.id,
             name: fasdfasStory.name,
             status: fasdfasStory.status,
@@ -179,19 +180,19 @@ router.post('/stories', async (req, res) => {
             endDay: fasdfasStory.endDay,
           });
         } else {
-          console.log('✗ "fasdfas" NOT found in stories list - may be filtered out by query');
+          logger.info('✗ "fasdfas" NOT found in stories list - may be filtered out by query');
         }
       }
 
       // Get all employees
       db.all("SELECT * FROM employees", async (err, employees) => {
         if (err) {
-          console.error('Employee query error:', err);
+          logger.error('Employee query error:', err);
           res.status(500).json({ error: err.message });
           return;
         }
         
-        console.log(`Found ${employees.length} employees`);
+        logger.info(`Found ${employees.length} employees`);
 
         // Get PI and iterations
         let pi = null;
@@ -211,9 +212,9 @@ router.post('/stories', async (req, res) => {
                 return;
               }
               iterations = iters || [];
-              console.log(`Found ${iterations.length} iterations for PI`);
+              logger.info(`Found ${iterations.length} iterations for PI`);
               if (iterations.length > 0) {
-                console.log('First iteration:', {
+                logger.info('First iteration:', {
                   id: iterations[0].id,
                   iterationNumber: iterations[0].iterationNumber,
                   startDate: iterations[0].startDate,
@@ -239,8 +240,8 @@ router.post('/stories', async (req, res) => {
       });
     });
   } catch (error) {
-    console.error('Auto-assign endpoint error:', error);
-    console.error('Error stack:', error.stack);
+    logger.error('Auto-assign endpoint error:', error);
+    logger.error('Error stack:', error.stack);
     res.status(500).json({ error: error.message || 'Internal server error during auto-assignment' });
   }
 });
@@ -404,7 +405,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
   // fall back to priority-based sorting
   const remainingStories = stories.filter(s => !processed.has(s.id));
   if (remainingStories.length > 0) {
-    console.log(`  ⚠️ ${remainingStories.length} stories couldn't be dependency-sorted, using priority sort`);
+    logger.info(`  ⚠️ ${remainingStories.length} stories couldn't be dependency-sorted, using priority sort`);
     remainingStories.sort((a, b) => {
       const epicPriorityA = a.epicPriority ?? 999;
       const epicPriorityB = b.epicPriority ?? 999;
@@ -421,7 +422,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     sortedStories.push(...remainingStories);
   }
   
-  console.log(`  📋 Sorted ${sortedStories.length} stories (dependencies first, then dependents)`);
+  logger.info(`  📋 Sorted ${sortedStories.length} stories (dependencies first, then dependents)`);
 
   // Helper function to get the latest dependency end date
   // Returns the date after which the story can start (one day after the latest dependency ends)
@@ -444,16 +445,16 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       );
     });
     
-    console.log(`    [getDependencyStartDate] Found ${storyDeps.length} planned story dependencies for story ${storyId}`);
+    logger.info(`    [getDependencyStartDate] Found ${storyDeps.length} planned story dependencies for story ${storyId}`);
     
     // Find the latest end date from story dependencies
     for (const dep of storyDeps) {
       if (dep.endDate) {
         const depEndDate = parseISO(dep.endDate);
-        console.log(`    [getDependencyStartDate] Story dependency "${dep.name}" ends on ${dep.endDate}`);
+        logger.info(`    [getDependencyStartDate] Story dependency "${dep.name}" ends on ${dep.endDate}`);
         if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
           latestEndDate = depEndDate;
-          console.log(`    [getDependencyStartDate] Latest end date updated to ${dep.endDate}`);
+          logger.info(`    [getDependencyStartDate] Latest end date updated to ${dep.endDate}`);
         }
       }
     }
@@ -479,10 +480,10 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       const depAssignment = assignmentsArray.find(a => a.storyId === dep.dependsOnStoryId);
       if (depAssignment && depAssignment.endDate) {
         const depEndDate = parseISO(depAssignment.endDate);
-        console.log(`    [getDependencyStartDate] Story dependency "${dep.name}" was assigned in this run, ends on ${depAssignment.endDate}`);
+        logger.info(`    [getDependencyStartDate] Story dependency "${dep.name}" was assigned in this run, ends on ${depAssignment.endDate}`);
         if (!latestEndDate || isAfter(depEndDate, latestEndDate)) {
           latestEndDate = depEndDate;
-          console.log(`    [getDependencyStartDate] Latest end date updated to ${depAssignment.endDate} (from current run)`);
+          logger.info(`    [getDependencyStartDate] Latest end date updated to ${depAssignment.endDate} (from current run)`);
         }
       }
     }
@@ -502,11 +503,11 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       );
     });
     
-    console.log(`    [getDependencyStartDate] Found ${epicDeps.length} epic dependencies for story ${storyId}`);
+    logger.info(`    [getDependencyStartDate] Found ${epicDeps.length} epic dependencies for story ${storyId}`);
     
     // For epic dependencies, find the latest end date of all stories in the epic
     for (const epicDep of epicDeps) {
-      console.log(`    [getDependencyStartDate] Checking epic dependency "${epicDep.name}" (ID: ${epicDep.dependsOnEpicId})`);
+      logger.info(`    [getDependencyStartDate] Checking epic dependency "${epicDep.name}" (ID: ${epicDep.dependsOnEpicId})`);
       
       // First, get all stories in the epic from database
       const epicStories = await new Promise((resolve, reject) => {
@@ -520,16 +521,16 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         );
       });
       
-      console.log(`    [getDependencyStartDate] Epic "${epicDep.name}" has ${epicStories.length} planned stories in database`);
+      logger.info(`    [getDependencyStartDate] Epic "${epicDep.name}" has ${epicStories.length} planned stories in database`);
       
       // Check end dates from database
       for (const epicStory of epicStories) {
         if (epicStory.endDate) {
           const epicStoryEndDate = parseISO(epicStory.endDate);
-          console.log(`    [getDependencyStartDate] Epic story ${epicStory.id} ends on ${epicStory.endDate}`);
+          logger.info(`    [getDependencyStartDate] Epic story ${epicStory.id} ends on ${epicStory.endDate}`);
           if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
             latestEndDate = epicStoryEndDate;
-            console.log(`    [getDependencyStartDate] Latest end date updated to ${epicStory.endDate}`);
+            logger.info(`    [getDependencyStartDate] Latest end date updated to ${epicStory.endDate}`);
           }
         }
       }
@@ -552,10 +553,10 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         const epicStoryAssignment = assignmentsArray.find(a => a.storyId === epicStory.id);
         if (epicStoryAssignment && epicStoryAssignment.endDate) {
           const epicStoryEndDate = parseISO(epicStoryAssignment.endDate);
-          console.log(`    [getDependencyStartDate] Epic story ${epicStory.id} was assigned in this run, ends on ${epicStoryAssignment.endDate}`);
+          logger.info(`    [getDependencyStartDate] Epic story ${epicStory.id} was assigned in this run, ends on ${epicStoryAssignment.endDate}`);
           if (!latestEndDate || isAfter(epicStoryEndDate, latestEndDate)) {
             latestEndDate = epicStoryEndDate;
-            console.log(`    [getDependencyStartDate] Latest end date updated to ${epicStoryAssignment.endDate} (from current run)`);
+            logger.info(`    [getDependencyStartDate] Latest end date updated to ${epicStoryAssignment.endDate} (from current run)`);
           }
         }
       }
@@ -567,35 +568,35 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       // Use date-fns addDays to handle edge cases (month/year boundaries)
       const nextDay = addDays(latestEndDate, 1);
       const startDate = format(nextDay, 'yyyy-MM-dd');
-      console.log(`    [getDependencyStartDate] Calculated dependency start date: ${startDate} (one day after ${format(latestEndDate, 'yyyy-MM-dd')})`);
+      logger.info(`    [getDependencyStartDate] Calculated dependency start date: ${startDate} (one day after ${format(latestEndDate, 'yyyy-MM-dd')})`);
       return startDate;
     }
     
-    console.log(`    [getDependencyStartDate] No dependency start date found (no planned dependencies)`);
+    logger.info(`    [getDependencyStartDate] No dependency start date found (no planned dependencies)`);
     return null; // No dependencies or dependencies don't have end dates yet
   }
 
   // Assign stories in priority order, always trying the earliest iteration first
   // This ensures ITR1 fills up before moving to ITR2
-  console.log(`\n=== Processing ${sortedStories.length} stories for assignment ===`);
+  logger.info(`\n=== Processing ${sortedStories.length} stories for assignment ===`);
   
   // Check if "fasdfas" is in the sorted stories
   const fasdfasStory = sortedStories.find(s => s.name && s.name.toLowerCase().includes('fasdfas'));
   if (fasdfasStory) {
-    console.log(`\n🔍 "fasdfas" found in sorted stories at position ${sortedStories.indexOf(fasdfasStory) + 1}`);
+    logger.info(`\n🔍 "fasdfas" found in sorted stories at position ${sortedStories.indexOf(fasdfasStory) + 1}`);
   }
   
   for (const story of sortedStories) {
     // Skip if story was already assigned in this run
     const alreadyAssigned = assignments.find(a => a.storyId === story.id);
     if (alreadyAssigned) {
-      console.log(`  ⏭ Skipping "${story.name}" - already assigned in this run`);
+      logger.info(`  ⏭ Skipping "${story.name}" - already assigned in this run`);
       continue;
     }
     
     // IMPORTANT: Skip if both are locked - Fully locked stories should NEVER be reassigned
     if (story.assigneeLocked && story.iterationLocked) {
-      console.log(`  🔒 Skipping "${story.name}" - both assignee and iteration are locked (preserving assignment)`);
+      logger.info(`  🔒 Skipping "${story.name}" - both assignee and iteration are locked (preserving assignment)`);
       continue;
     }
     
@@ -603,7 +604,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     // UNLESS replanAll is true - in that case, we want to replan them
     if (!replanAll && story.assigneeId && story.assigneeId !== '' && 
         story.iterationId && story.startDay != null && story.endDay != null) {
-      console.log(`  ✓ Skipping "${story.name}" - already fully planned`);
+      logger.info(`  ✓ Skipping "${story.name}" - already fully planned`);
       continue;
     }
     
@@ -613,24 +614,24 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     const preselectedIterationId = story.iterationLocked ? story.iterationId : (story.iterationId || null);
     
     if (preselectedAssigneeId) {
-      console.log(`  👤 "${story.name}" has preselected assignee: ${preselectedAssigneeId}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
+      logger.info(`  👤 "${story.name}" has preselected assignee: ${preselectedAssigneeId}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
     }
     if (preselectedIterationId) {
-      console.log(`  📅 "${story.name}" has preselected iteration: ${preselectedIterationId}${story.iterationLocked ? ' (LOCKED)' : ''}`);
+      logger.info(`  📅 "${story.name}" has preselected iteration: ${preselectedIterationId}${story.iterationLocked ? ' (LOCKED)' : ''}`);
     }
     
     // Skip if backlog or completed
     if (story.status === 'backlog' || story.status === 'completed') {
-      console.log(`  ⏭ Skipping "${story.name}" - status is ${story.status}`);
+      logger.info(`  ⏭ Skipping "${story.name}" - status is ${story.status}`);
       continue;
     }
 
     // Get dependency start date (when dependencies finish, this story can start)
     // Pass assignments array to check for dependencies assigned in this run
-    console.log(`\n  🔍 Checking dependencies for "${story.name}" (ID: ${story.id})...`);
-    console.log(`  🔍 Current assignments count: ${assignments.length}`);
+    logger.info(`\n  🔍 Checking dependencies for "${story.name}" (ID: ${story.id})...`);
+    logger.info(`  🔍 Current assignments count: ${assignments.length}`);
     if (assignments.length > 0) {
-      console.log(`  🔍 Recent assignments:`, assignments.slice(-3).map(a => `${a.storyName} (${a.storyId}) ends ${a.endDate || 'N/A'}`).join(', '));
+      logger.info(`  🔍 Recent assignments:`, assignments.slice(-3).map(a => `${a.storyName} (${a.storyId}) ends ${a.endDate || 'N/A'}`).join(', '));
     }
     
     // First, verify the dependency relationship exists in the database
@@ -649,16 +650,16 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     });
     
     if (dependencyCheck.length > 0) {
-      console.log(`  🔍 Found ${dependencyCheck.length} dependency relationship(s) in database:`);
+      logger.info(`  🔍 Found ${dependencyCheck.length} dependency relationship(s) in database:`);
       dependencyCheck.forEach(dep => {
-        console.log(`    - Depends on "${dep.depName}" (ID: ${dep.dependsOnStoryId}), endDate: ${dep.depEndDate || 'NOT PLANNED'}`);
+        logger.info(`    - Depends on "${dep.depName}" (ID: ${dep.dependsOnStoryId}), endDate: ${dep.depEndDate || 'NOT PLANNED'}`);
       });
     } else {
-      console.log(`  ⚠️ No dependency relationships found in database for "${story.name}" (ID: ${story.id})`);
+      logger.info(`  ⚠️ No dependency relationships found in database for "${story.name}" (ID: ${story.id})`);
     }
     
     const dependencyStartDate = await getDependencyStartDate(story.id, db, assignments);
-    console.log(`  🔍 Dependency start date for "${story.name}": ${dependencyStartDate || 'NONE'}`);
+    logger.info(`  🔍 Dependency start date for "${story.name}": ${dependencyStartDate || 'NONE'}`);
     
     // Get all dependencies for logging
     const allStoryDeps = await new Promise((resolve, reject) => {
@@ -690,19 +691,19 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     });
     
     const totalDependencies = allStoryDeps.length + allEpicDeps.length;
-    console.log(`  🔍 Found ${totalDependencies} dependencies for "${story.name}" (${allStoryDeps.length} story, ${allEpicDeps.length} epic)`);
+    logger.info(`  🔍 Found ${totalDependencies} dependencies for "${story.name}" (${allStoryDeps.length} story, ${allEpicDeps.length} epic)`);
     
     // Log dependency information for debugging
     if (totalDependencies > 0) {
-      console.log(`  🔗 "${story.name}" has ${totalDependencies} dependencies:`);
+      logger.info(`  🔗 "${story.name}" has ${totalDependencies} dependencies:`);
       allStoryDeps.forEach(dep => {
-        console.log(`    - Story: "${dep.name}" (ID: ${dep.dependsOnStoryId}, endDate: ${dep.endDate || 'NOT PLANNED'}, status: ${dep.status})`);
+        logger.info(`    - Story: "${dep.name}" (ID: ${dep.dependsOnStoryId}, endDate: ${dep.endDate || 'NOT PLANNED'}, status: ${dep.status})`);
       });
       allEpicDeps.forEach(dep => {
-        console.log(`    - Epic: "${dep.name}" (ID: ${dep.dependsOnEpicId})`);
+        logger.info(`    - Epic: "${dep.name}" (ID: ${dep.dependsOnEpicId})`);
       });
     } else {
-      console.log(`  ℹ️ "${story.name}" has no dependencies`);
+      logger.info(`  ℹ️ "${story.name}" has no dependencies`);
     }
     
     // IMPORTANT: Dependencies are scheduling constraints, NOT blockers
@@ -712,10 +713,10 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     
     // Use dependency start date if available, otherwise use existing plannedStartDate or epic start date
     const finalPlannedStartDate = dependencyStartDate || story.plannedStartDate || story.epicStartDate || null;
-    console.log(`  📅 Final planned start date for "${story.name}": ${finalPlannedStartDate || 'NONE (no constraint)'}`);
+    logger.info(`  📅 Final planned start date for "${story.name}": ${finalPlannedStartDate || 'NONE (no constraint)'}`);
     
     if (dependencyStartDate) {
-      console.log(`  📅 "${story.name}" will start after dependencies complete (${dependencyStartDate})`);
+      logger.info(`  📅 "${story.name}" will start after dependencies complete (${dependencyStartDate})`);
     } else if (totalDependencies > 0) {
       // Story has dependencies but they're not planned yet - still allow planning
       const unplannedStoryDeps = allStoryDeps.filter(d => !d.endDate);
@@ -743,18 +744,18 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
           ...unplannedStoryDeps.map(d => d.name),
           ...unplannedEpicDeps
         ].join(', ');
-        console.log(`  ⚠️ "${story.name}" has unplanned dependencies (${unplannedNames}) - will be scheduled normally (can be updated when dependencies are planned)`);
+        logger.info(`  ⚠️ "${story.name}" has unplanned dependencies (${unplannedNames}) - will be scheduled normally (can be updated when dependencies are planned)`);
       }
     }
 
     // Skip if story doesn't have estimated hours or story points
     const storyHours = story.estimatedHours || (story.storyPoints ? story.storyPoints * 8 : 0);
     if (!storyHours || storyHours <= 0) {
-      console.log(`  ⏭ Skipping "${story.name}" - no estimated hours or story points`);
+      logger.info(`  ⏭ Skipping "${story.name}" - no estimated hours or story points`);
       continue; // Skip stories without time estimates
     }
     
-    console.log(`\n📋 Assigning story: "${story.name}" (P${story.priority || 'X'}, Epic P${story.epicPriority || 'X'}, ${storyHours}h)`);
+    logger.info(`\n📋 Assigning story: "${story.name}" (P${story.priority || 'X'}, Epic P${story.epicPriority || 'X'}, ${storyHours}h)`);
     
     // Track if story was assigned
     let storyAssigned = false;
@@ -764,10 +765,10 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     if (preselectedIterationId) {
       iterationsToTry = iterations.filter(iter => iter.id === preselectedIterationId);
       if (iterationsToTry.length === 0) {
-        console.log(`  ⚠️ Preselected iteration ${preselectedIterationId} not found in available iterations`);
+        logger.info(`  ⚠️ Preselected iteration ${preselectedIterationId} not found in available iterations`);
         continue; // Skip this story if preselected iteration is not available
       }
-      console.log(`  📅 Using preselected iteration: ITR${iterationsToTry[0].iterationNumber}${story.iterationLocked ? ' (LOCKED)' : ''}`);
+      logger.info(`  📅 Using preselected iteration: ITR${iterationsToTry[0].iterationNumber}${story.iterationLocked ? ' (LOCKED)' : ''}`);
     }
     
     // Filter employees based on preselected assignee
@@ -775,16 +776,16 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     if (preselectedAssigneeId) {
       employeesToTry = employees.filter(emp => emp.id === preselectedAssigneeId);
       if (employeesToTry.length === 0) {
-        console.log(`  ⚠️ Preselected assignee ${preselectedAssigneeId} not found in available employees`);
+        logger.info(`  ⚠️ Preselected assignee ${preselectedAssigneeId} not found in available employees`);
         continue; // Skip this story if preselected assignee is not available
       }
-      console.log(`  👤 Using preselected assignee: ${employeesToTry[0].name}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
+      logger.info(`  👤 Using preselected assignee: ${employeesToTry[0].name}${story.assigneeLocked ? ' (LOCKED)' : ''}`);
     }
     
     // Try to assign to iterations in order (ITR1, ITR2, ITR3, etc.)
     // This ensures earlier iterations are filled first
     for (const iteration of iterationsToTry) {
-      console.log(`  Trying ITR${iteration.iterationNumber}...`);
+      logger.info(`  Trying ITR${iteration.iterationNumber}...`);
       
       // Find best employee and available days
       // P1 stories get priority - they can overlap iterations
@@ -824,11 +825,11 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
           );
 
           if (!availableDays) {
-            console.log(`    ✗ ${employee.name}: No available days in ITR${iteration.iterationNumber}`);
+            logger.info(`    ✗ ${employee.name}: No available days in ITR${iteration.iterationNumber}`);
             continue; // No available days in this iteration
           }
 
-          console.log(`    ✓ ${employee.name}: Found days in ITR${iteration.iterationNumber}, spans=${availableDays.spansIterations}, endIter=${availableDays.endIterationNumber || 'N/A'}`);
+          logger.info(`    ✓ ${employee.name}: Found days in ITR${iteration.iterationNumber}, spans=${availableDays.spansIterations}, endIter=${availableDays.endIterationNumber || 'N/A'}`);
 
           // Calculate score to prioritize underutilized team members
           const utilization = availableHours > 0 ? (allocatedHours / availableHours) * 100 : 100;
@@ -886,7 +887,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
           
           // Debug log for all employees for first few stories
           if (assignments.length < 5) {
-            console.log(`  Employee: ${employee.name}, ITR${iteration.iterationNumber}, Util: ${utilization.toFixed(1)}%, ` +
+            logger.info(`  Employee: ${employee.name}, ITR${iteration.iterationNumber}, Util: ${utilization.toFixed(1)}%, ` +
               `TotalWork: ${totalAllocated}h, Score: ${score.toFixed(1)} ` +
               `(early: +${earlyIterationBonus.toFixed(0)}, underutil: +${underutilizationBoost}, priority: +${priorityBoost + epicPriorityBoost})`);
           }
@@ -900,7 +901,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
             };
           }
         } catch (error) {
-          console.error(`Error checking employee ${employee.id}:`, error);
+          logger.error(`Error checking employee ${employee.id}:`, error);
           continue;
         }
       }
@@ -908,7 +909,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
       if (bestAssignment) {
         const { employee, availableDays } = bestAssignment;
         
-        console.log(`  ✓ Assigned to: ${employee.name} (Score: ${bestScore.toFixed(1)})`);
+        logger.info(`  ✓ Assigned to: ${employee.name} (Score: ${bestScore.toFixed(1)})`);
         
         // Use the iteration ID from availableDays (may be different if task spans iterations)
         const targetIterationId = availableDays.iterationId || iteration.id;
@@ -945,7 +946,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         
         // Validate that we have valid start and end dates
         if (!availableDays.startDate || !availableDays.endDate) {
-          console.error(`    ✗ Invalid date range for story assignment: startDate=${availableDays.startDate}, endDate=${availableDays.endDate}`);
+          logger.error(`    ✗ Invalid date range for story assignment: startDate=${availableDays.startDate}, endDate=${availableDays.endDate}`);
           continue; // Skip this assignment
         }
         
@@ -954,7 +955,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         
         // Validate that end date is after start date
         if (isAfter(start, end)) {
-          console.error(`    ✗ Invalid date range: start date ${availableDays.startDate} is after end date ${availableDays.endDate}`);
+          logger.error(`    ✗ Invalid date range: start date ${availableDays.startDate} is after end date ${availableDays.endDate}`);
           continue; // Skip this assignment
         }
         
@@ -1017,7 +1018,7 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         storyAssigned = true;
         break;
       } else {
-        console.log(`  ✗ Could not assign in ITR${iteration.iterationNumber} - trying next iteration...`);
+        logger.info(`  ✗ Could not assign in ITR${iteration.iterationNumber} - trying next iteration...`);
       }
       // If we've tried all iterations and none worked, story remains unassigned
     }
@@ -1051,10 +1052,10 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
         }
       }
       
-      console.log(`  ✗✗ Could not assign "${story.name}" (${storyHours}h, ~${daysNeeded} days) after trying all ${iterations.length} iterations`);
-      console.log(`     Reason: ${reason}`);
+      logger.info(`  ✗✗ Could not assign "${story.name}" (${storyHours}h, ~${daysNeeded} days) after trying all ${iterations.length} iterations`);
+      logger.info(`     Reason: ${reason}`);
       if (finalPlannedStartDate) {
-        console.log(`     Dependency start date: ${finalPlannedStartDate}`);
+        logger.info(`     Dependency start date: ${finalPlannedStartDate}`);
       }
       unassignedStories.push({
         storyId: story.id,
@@ -1102,12 +1103,12 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
   }
 
   // Log final utilization summary
-  console.log('\n=== Assignment Summary ===');
-  console.log(`Assigned: ${assignments.length} stories`);
-  console.log(`Unassigned: ${unassignedStories.length} stories`);
+  logger.info('\n=== Assignment Summary ===');
+  logger.info(`Assigned: ${assignments.length} stories`);
+  logger.info(`Unassigned: ${unassignedStories.length} stories`);
   
   // Calculate and display final utilization for each employee
-  console.log('\nEmployee Utilization After Assignment:');
+  logger.info('\nEmployee Utilization After Assignment:');
   for (const employee of employees) {
     let totalAllocated = 0;
     let totalAvailable = 0;
@@ -1124,9 +1125,9 @@ async function performAssignment(stories, employees, pi, iterations, res, db, is
     
     const utilization = totalAvailable > 0 ? (totalAllocated / totalAvailable * 100) : 0;
     const utilizationBar = '█'.repeat(Math.floor(utilization / 5)) + '░'.repeat(20 - Math.floor(utilization / 5));
-    console.log(`  ${employee.name}: ${utilization.toFixed(1)}% [${utilizationBar}] ${totalAllocated}h / ${totalAvailable}h`);
+    logger.info(`  ${employee.name}: ${utilization.toFixed(1)}% [${utilizationBar}] ${totalAllocated}h / ${totalAvailable}h`);
   }
-  console.log('========================\n');
+  logger.info('========================\n');
 
   res.json({
     message: `Assigned ${assignments.length} out of ${stories.length} stories`,
@@ -1625,7 +1626,7 @@ async function tryAssignStory(story, employees, iterations, allIterations, pi, r
           };
         }
       } catch (error) {
-        console.error(`Error checking employee ${employee.id}:`, error);
+        logger.error(`Error checking employee ${employee.id}:`, error);
         continue;
       }
     }
@@ -1765,19 +1766,19 @@ router.post('/clear-assignments', async (req, res) => {
     
     db.run(query, params, function(err) {
       if (err) {
-        console.error('Error clearing assignments:', err);
+        logger.error('Error clearing assignments:', err);
         res.status(500).json({ error: err.message });
         return;
       }
       
-      console.log(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
+      logger.info(`Cleared assignments for ${this.changes} stories (locked fields were preserved)`);
       res.json({ 
         message: `Successfully cleared assignments for ${this.changes} stories (locked fields were preserved)`,
         cleared: this.changes 
       });
     });
   } catch (error) {
-    console.error('Error in clear-assignments:', error);
+    logger.error('Error in clear-assignments:', error);
     res.status(500).json({ error: error.message });
   }
 });

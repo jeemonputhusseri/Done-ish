@@ -1,6 +1,7 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const logger = require('../utils/logger');
 
 const dbPath = path.join(__dirname, 'pi_planning.db');
 
@@ -10,15 +11,15 @@ function getDb() {
   if (!db) {
     db = new sqlite3.Database(dbPath, (err) => {
       if (err) {
-        console.error('Error opening database:', err);
+        logger.error('Error opening database:', err);
       } else {
-        console.log('Connected to SQLite database');
+        logger.info('Connected to SQLite database');
         // Enable foreign key constraints
         db.run('PRAGMA foreign_keys = ON', (err) => {
           if (err) {
-            console.error('Error enabling foreign keys:', err);
+            logger.error('Error enabling foreign keys:', err);
           } else {
-            console.log('Foreign key constraints enabled');
+            logger.info('Foreign key constraints enabled');
           }
         });
       }
@@ -99,7 +100,7 @@ function initDatabase() {
       createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (piId) REFERENCES pis(id) ON DELETE CASCADE
     )`, (err) => {
-      if (err) console.error('Error creating iterations table:', err);
+      if (err) logger.error('Error creating iterations table:', err);
     });
 
     // Epics table
@@ -140,7 +141,7 @@ function initDatabase() {
       FOREIGN KEY (iterationId) REFERENCES iterations(id) ON DELETE SET NULL
     )`, (err) => {
       if (err) {
-        console.error('Error creating stories table:', err);
+        logger.error('Error creating stories table:', err);
       } else {
         // Add missing columns if they don't exist (migration)
         database.all("PRAGMA table_info(stories)", (infoErr, columns) => {
@@ -150,9 +151,9 @@ function initDatabase() {
             if (!columnNames.includes('assigneeLocked')) {
               database.run(`ALTER TABLE stories ADD COLUMN assigneeLocked INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding assigneeLocked column:', alterErr);
+                  logger.error('Error adding assigneeLocked column:', alterErr);
                 } else {
-                  console.log('Successfully added assigneeLocked column to stories table');
+                  logger.info('Successfully added assigneeLocked column to stories table');
                 }
               });
             }
@@ -160,9 +161,9 @@ function initDatabase() {
             if (!columnNames.includes('startDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN startDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding startDate column:', alterErr);
+                  logger.error('Error adding startDate column:', alterErr);
                 } else {
-                  console.log('Successfully added startDate column to stories table');
+                  logger.info('Successfully added startDate column to stories table');
                 }
               });
             }
@@ -170,9 +171,9 @@ function initDatabase() {
             if (!columnNames.includes('endDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN endDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding endDate column:', alterErr);
+                  logger.error('Error adding endDate column:', alterErr);
                 } else {
-                  console.log('Successfully added endDate column to stories table');
+                  logger.info('Successfully added endDate column to stories table');
                 }
               });
             }
@@ -180,9 +181,9 @@ function initDatabase() {
             if (!columnNames.includes('startDay')) {
               database.run(`ALTER TABLE stories ADD COLUMN startDay INTEGER`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding startDay column:', alterErr);
+                  logger.error('Error adding startDay column:', alterErr);
                 } else {
-                  console.log('Successfully added startDay column to stories table');
+                  logger.info('Successfully added startDay column to stories table');
                 }
               });
             }
@@ -190,9 +191,9 @@ function initDatabase() {
             if (!columnNames.includes('endDay')) {
               database.run(`ALTER TABLE stories ADD COLUMN endDay INTEGER`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding endDay column:', alterErr);
+                  logger.error('Error adding endDay column:', alterErr);
                 } else {
-                  console.log('Successfully added endDay column to stories table');
+                  logger.info('Successfully added endDay column to stories table');
                 }
               });
             }
@@ -200,9 +201,9 @@ function initDatabase() {
             if (!columnNames.includes('spansIterations')) {
               database.run(`ALTER TABLE stories ADD COLUMN spansIterations INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding spansIterations column:', alterErr);
+                  logger.error('Error adding spansIterations column:', alterErr);
                 } else {
-                  console.log('Successfully added spansIterations column to stories table');
+                  logger.info('Successfully added spansIterations column to stories table');
                 }
               });
             }
@@ -210,9 +211,9 @@ function initDatabase() {
             if (!columnNames.includes('endIterationNumber')) {
               database.run(`ALTER TABLE stories ADD COLUMN endIterationNumber INTEGER`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding endIterationNumber column:', alterErr);
+                  logger.error('Error adding endIterationNumber column:', alterErr);
                 } else {
-                  console.log('Successfully added endIterationNumber column to stories table');
+                  logger.info('Successfully added endIterationNumber column to stories table');
                 }
               });
             }
@@ -220,9 +221,9 @@ function initDatabase() {
             if (!columnNames.includes('plannedStartDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN plannedStartDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding plannedStartDate column:', alterErr);
+                  logger.error('Error adding plannedStartDate column:', alterErr);
                 } else {
-                  console.log('Successfully added plannedStartDate column to stories table');
+                  logger.info('Successfully added plannedStartDate column to stories table');
                 }
               });
             }
@@ -230,9 +231,9 @@ function initDatabase() {
             if (!columnNames.includes('iterationLocked')) {
               database.run(`ALTER TABLE stories ADD COLUMN iterationLocked INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding iterationLocked column:', alterErr);
+                  logger.error('Error adding iterationLocked column:', alterErr);
                 } else {
-                  console.log('Successfully added iterationLocked column to stories table');
+                  logger.info('Successfully added iterationLocked column to stories table');
                 }
               });
             }
@@ -241,9 +242,9 @@ function initDatabase() {
             if (!columnNames.includes('figmaReady')) {
               database.run(`ALTER TABLE stories ADD COLUMN figmaReady INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding figmaReady column:', alterErr);
+                  logger.error('Error adding figmaReady column:', alterErr);
                 } else {
-                  console.log('Successfully added figmaReady column to stories table');
+                  logger.info('Successfully added figmaReady column to stories table');
                 }
               });
             }
@@ -251,9 +252,9 @@ function initDatabase() {
             if (!columnNames.includes('groomingComplete')) {
               database.run(`ALTER TABLE stories ADD COLUMN groomingComplete INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding groomingComplete column:', alterErr);
+                  logger.error('Error adding groomingComplete column:', alterErr);
                 } else {
-                  console.log('Successfully added groomingComplete column to stories table');
+                  logger.info('Successfully added groomingComplete column to stories table');
                 }
               });
             }
@@ -261,9 +262,9 @@ function initDatabase() {
             if (!columnNames.includes('solutioningComplete')) {
               database.run(`ALTER TABLE stories ADD COLUMN solutioningComplete INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding solutioningComplete column:', alterErr);
+                  logger.error('Error adding solutioningComplete column:', alterErr);
                 } else {
-                  console.log('Successfully added solutioningComplete column to stories table');
+                  logger.info('Successfully added solutioningComplete column to stories table');
                 }
               });
             }
@@ -272,9 +273,9 @@ function initDatabase() {
             if (!columnNames.includes('needsTranslation')) {
               database.run(`ALTER TABLE stories ADD COLUMN needsTranslation INTEGER DEFAULT 0`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding needsTranslation column:', alterErr);
+                  logger.error('Error adding needsTranslation column:', alterErr);
                 } else {
-                  console.log('Successfully added needsTranslation column to stories table');
+                  logger.info('Successfully added needsTranslation column to stories table');
                 }
               });
             }
@@ -282,9 +283,9 @@ function initDatabase() {
             if (!columnNames.includes('translationRequestDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN translationRequestDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding translationRequestDate column:', alterErr);
+                  logger.error('Error adding translationRequestDate column:', alterErr);
                 } else {
-                  console.log('Successfully added translationRequestDate column to stories table');
+                  logger.info('Successfully added translationRequestDate column to stories table');
                 }
               });
             }
@@ -292,9 +293,9 @@ function initDatabase() {
             if (!columnNames.includes('translationExpectedDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN translationExpectedDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding translationExpectedDate column:', alterErr);
+                  logger.error('Error adding translationExpectedDate column:', alterErr);
                 } else {
-                  console.log('Successfully added translationExpectedDate column to stories table');
+                  logger.info('Successfully added translationExpectedDate column to stories table');
                 }
               });
             }
@@ -302,18 +303,18 @@ function initDatabase() {
             if (!columnNames.includes('translationReceivedDate')) {
               database.run(`ALTER TABLE stories ADD COLUMN translationReceivedDate TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding translationReceivedDate column:', alterErr);
+                  logger.error('Error adding translationReceivedDate column:', alterErr);
                 } else {
-                  console.log('Successfully added translationReceivedDate column to stories table');
+                  logger.info('Successfully added translationReceivedDate column to stories table');
                 }
               });
             }
             if (!columnNames.includes('keywords')) {
               database.run(`ALTER TABLE stories ADD COLUMN keywords TEXT`, (alterErr) => {
                 if (alterErr) {
-                  console.error('Error adding keywords column:', alterErr);
+                  logger.error('Error adding keywords column:', alterErr);
                 } else {
-                  console.log('Successfully added keywords column to stories table');
+                  logger.info('Successfully added keywords column to stories table');
                 }
               });
             }
@@ -329,9 +330,9 @@ function initDatabase() {
         if (!columnNames.includes('keywords')) {
           database.run(`ALTER TABLE epics ADD COLUMN keywords TEXT`, (alterErr) => {
             if (alterErr) {
-              console.error('Error adding keywords column to epics:', alterErr);
+              logger.error('Error adding keywords column to epics:', alterErr);
             } else {
-              console.log('Successfully added keywords column to epics table');
+              logger.info('Successfully added keywords column to epics table');
             }
           });
         }
@@ -436,7 +437,7 @@ function initDatabase() {
       FOREIGN KEY (userId) REFERENCES employees(id) ON DELETE SET NULL
     )`);
 
-    console.log('Database initialized successfully');
+    logger.info('Database initialized successfully');
   });
 }
 

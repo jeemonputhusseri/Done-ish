@@ -4,6 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const { getDb } = require('../database/init');
 const { parseISO, format, eachDayOfInterval, addDays, startOfDay, isAfter, isBefore } = require('date-fns');
 const { getWeekendDays, getHolidays, getEmployeeLeaves } = require('../utils/capacityCalculator');
+const logger = require('../utils/logger');
 
 // Helper function to check if a date is a working day
 async function isWorkingDay(date, employeeId, holidays, leaves, employeeStartDate, employeeEndDate) {
@@ -112,13 +113,13 @@ async function recalculateEmployeeStoryDates(employeeId) {
     // Get employee details
     db.get("SELECT * FROM employees WHERE id = ?", [employeeId], async (err, employee) => {
       if (err) {
-        console.error(`Error fetching employee ${employeeId} for story recalculation:`, err);
+        logger.error(`Error fetching employee ${employeeId} for story recalculation:`, err);
         reject(err);
         return;
       }
       
       if (!employee) {
-        console.log(`Employee ${employeeId} not found, skipping story recalculation`);
+        logger.info(`Employee ${employeeId} not found, skipping story recalculation`);
         resolve(); // Employee not found, nothing to do
         return;
       }
@@ -135,18 +136,18 @@ async function recalculateEmployeeStoryDates(employeeId) {
         [employeeId],
         async (err, stories) => {
           if (err) {
-            console.error(`Error fetching stories for employee ${employeeId}:`, err);
+            logger.error(`Error fetching stories for employee ${employeeId}:`, err);
             reject(err);
             return;
           }
           
           if (!stories || stories.length === 0) {
-            console.log(`No stories found for employee ${employeeId} to recalculate`);
+            logger.info(`No stories found for employee ${employeeId} to recalculate`);
             resolve(); // No stories to update
             return;
           }
           
-          console.log(`Recalculating ${stories.length} stories for employee ${employeeId} after leave change`);
+          logger.info(`Recalculating ${stories.length} stories for employee ${employeeId} after leave change`);
           
           try {
             let updatedCount = 0;
@@ -164,7 +165,7 @@ async function recalculateEmployeeStoryDates(employeeId) {
                   const nextWorkingDay = await findNextWorkingDay(startDateObj, employeeId, holidays, leaves, employee.startDate, employee.endDate);
                   if (nextWorkingDay) {
                     adjustedStartDate = format(nextWorkingDay, 'yyyy-MM-dd');
-                    console.log(`Story ${story.id}: Adjusting start date from ${story.startDate} to ${adjustedStartDate}`);
+                    logger.info(`Story ${story.id}: Adjusting start date from ${story.startDate} to ${adjustedStartDate}`);
                   }
                 }
                 
@@ -179,7 +180,7 @@ async function recalculateEmployeeStoryDates(employeeId) {
                 );
                 
                 if (!newEndDate) {
-                  console.warn(`Story ${story.id}: Could not calculate new end date`);
+                  logger.warn(`Story ${story.id}: Could not calculate new end date`);
                   continue;
                 }
                 
@@ -194,10 +195,10 @@ async function recalculateEmployeeStoryDates(employeeId) {
                       [adjustedStartDate, newEndDate, story.id],
                       (err) => {
                         if (err) {
-                          console.error(`Error updating story ${story.id}:`, err);
+                          logger.error(`Error updating story ${story.id}:`, err);
                           rej(err);
                         } else {
-                          console.log(`Story ${story.id}: Updated start date from ${story.startDate} to ${adjustedStartDate}, end date from ${story.endDate} to ${newEndDate}`);
+                          logger.info(`Story ${story.id}: Updated start date from ${story.startDate} to ${adjustedStartDate}, end date from ${story.endDate} to ${newEndDate}`);
                           res();
                         }
                       }
@@ -207,15 +208,15 @@ async function recalculateEmployeeStoryDates(employeeId) {
                   updatedCount++;
                 }
               } catch (storyError) {
-                console.error(`Error recalculating story ${story.id}:`, storyError);
+                logger.error(`Error recalculating story ${story.id}:`, storyError);
                 // Continue with other stories even if one fails
               }
             }
             
-            console.log(`Completed recalculation for employee ${employeeId}: ${updatedCount} stories updated`);
+            logger.info(`Completed recalculation for employee ${employeeId}: ${updatedCount} stories updated`);
             resolve();
           } catch (error) {
-            console.error(`Error in story recalculation loop for employee ${employeeId}:`, error);
+            logger.error(`Error in story recalculation loop for employee ${employeeId}:`, error);
             reject(error);
           }
         }
@@ -295,12 +296,12 @@ router.post('/', async (req, res) => {
       
       // Recalculate story dates for this employee
       try {
-        console.log(`Leave created: Recalculating story dates for employee ${employeeId}`);
+        logger.info(`Leave created: Recalculating story dates for employee ${employeeId}`);
         await recalculateEmployeeStoryDates(employeeId);
-        console.log(`Story date recalculation completed for leave creation`);
+        logger.info(`Story date recalculation completed for leave creation`);
       } catch (error) {
-        console.error('Error recalculating story dates after leave creation:', error);
-        console.error('Error stack:', error.stack);
+        logger.error('Error recalculating story dates after leave creation:', error);
+        logger.error('Error stack:', error.stack);
         // Don't fail the request if recalculation fails, but log it
       }
       
@@ -352,23 +353,23 @@ router.put('/:id', async (req, res) => {
         
         // Recalculate story dates for affected employees
         try {
-          console.log(`Leave updated: Recalculating story dates for affected employees`);
+          logger.info(`Leave updated: Recalculating story dates for affected employees`);
           // If employee changed, recalculate for both old and new employee
           if (oldEmployeeId !== newEmployeeId) {
-            console.log(`Employee changed from ${oldEmployeeId} to ${newEmployeeId}, recalculating for both`);
+            logger.info(`Employee changed from ${oldEmployeeId} to ${newEmployeeId}, recalculating for both`);
             await Promise.all([
               recalculateEmployeeStoryDates(oldEmployeeId),
               recalculateEmployeeStoryDates(newEmployeeId)
             ]);
           } else {
             // Same employee, just recalculate for that employee
-            console.log(`Recalculating stories for employee ${newEmployeeId}`);
+            logger.info(`Recalculating stories for employee ${newEmployeeId}`);
             await recalculateEmployeeStoryDates(newEmployeeId);
           }
-          console.log(`Story date recalculation completed for leave update`);
+          logger.info(`Story date recalculation completed for leave update`);
         } catch (error) {
-          console.error('Error recalculating story dates after leave update:', error);
-          console.error('Error stack:', error.stack);
+          logger.error('Error recalculating story dates after leave update:', error);
+          logger.error('Error stack:', error.stack);
           // Don't fail the request if recalculation fails, but log it
         }
         
@@ -414,12 +415,12 @@ router.delete('/:id', async (req, res) => {
       
       // Recalculate story dates for this employee
       try {
-        console.log(`Leave deleted: Recalculating story dates for employee ${employeeId}`);
+        logger.info(`Leave deleted: Recalculating story dates for employee ${employeeId}`);
         await recalculateEmployeeStoryDates(employeeId);
-        console.log(`Story date recalculation completed for leave deletion`);
+        logger.info(`Story date recalculation completed for leave deletion`);
       } catch (error) {
-        console.error('Error recalculating story dates after leave deletion:', error);
-        console.error('Error stack:', error.stack);
+        logger.error('Error recalculating story dates after leave deletion:', error);
+        logger.error('Error stack:', error.stack);
         // Don't fail the request if recalculation fails, but log it
       }
       
