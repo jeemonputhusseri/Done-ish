@@ -169,56 +169,26 @@ const NEWS_SOURCES = [
   {
     name: 'NewsAPI',
     enabled: process.env.NEWS_API_KEY ? true : false,
-    fetch: async (locations = [], keywords = [], userKeywords = []) => {
+    fetch: async (locations = [], keywords = [], userKeywords = [], newsType = 'all') => {
       if (!process.env.NEWS_API_KEY) return [];
       
       try {
-        // Start with general news queries - users can add specific keywords via stories/epics
-        const queries = [
-          'business news',
-          'economic news',
-          'industry news',
-        ];
-        
-        // Add location-specific general news if locations are configured
-        if (locations && locations.length > 0) {
-          locations.forEach(location => {
-            queries.push(`${location} news`);
-            queries.push(`${location} business`);
-            queries.push(`${location} economy`);
-            queries.push(`${location} technology`);
-            queries.push(`${location} holiday`);
-            queries.push(`${location} disaster`);
-            queries.push(`${location} outage`);
-          });
-        }
-        
-        // Add keyword-specific queries (limit to top 10 to avoid too many API calls)
-        if (keywords && keywords.length > 0) {
-          const topKeywords = keywords.slice(0, 10);
-          topKeywords.forEach(keyword => {
-            if (keyword.length > 2) { // Only add meaningful keywords
-              queries.push(keyword);
-            }
-          });
-        }
-        
         const allArticles = [];
-        for (const query of queries) {
+        
+        // Public News - General interest news from top headlines
+        if (newsType === 'all' || newsType === 'public') {
           try {
-            const response = await axios.get('https://newsapi.org/v2/everything', {
+            const headlinesResponse = await axios.get('https://newsapi.org/v2/top-headlines', {
               params: {
-                q: query,
                 language: 'en',
-                sortBy: 'publishedAt',
-                pageSize: 10,
+                pageSize: 20,
                 apiKey: process.env.NEWS_API_KEY,
               },
               timeout: 5000,
             });
             
-            if (response.data && response.data.articles) {
-              allArticles.push(...response.data.articles.map(article => ({
+            if (headlinesResponse.data && headlinesResponse.data.articles) {
+              allArticles.push(...headlinesResponse.data.articles.map(article => ({
                 title: article.title,
                 description: article.description,
                 url: article.url,
@@ -228,10 +198,163 @@ const NEWS_SOURCES = [
                 imageUrl: article.urlToImage || article.image || null,
                 category: getNewsCategory(article.title + ' ' + (article.description || '')),
                 relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || ''), userKeywords),
+                newsType: 'public',
               })));
             }
           } catch (err) {
-            console.error(`Error fetching NewsAPI for query "${query}":`, err.message);
+            console.error('Error fetching public headlines:', err.message);
+          }
+        }
+        
+        // International News - News from around the world
+        if (newsType === 'all' || newsType === 'international') {
+          try {
+            const intlResponse = await axios.get('https://newsapi.org/v2/top-headlines', {
+              params: {
+                language: 'en',
+                country: 'us', // Use US as base, but will get international coverage
+                pageSize: 15,
+                apiKey: process.env.NEWS_API_KEY,
+              },
+              timeout: 5000,
+            });
+            
+            if (intlResponse.data && intlResponse.data.articles) {
+              // Filter for international topics (not US-specific)
+              const intlArticles = intlResponse.data.articles
+                .filter(article => {
+                  const text = `${article.title} ${article.description || ''}`.toLowerCase();
+                  // Exclude US-specific news, include global topics
+                  return !text.includes('united states') && !text.includes('u.s.') && 
+                         (text.includes('international') || text.includes('global') || 
+                          text.includes('world') || text.includes('europe') || 
+                          text.includes('asia') || text.includes('africa') ||
+                          text.includes('middle east') || text.includes('latin america'));
+                })
+                .map(article => ({
+                  title: article.title,
+                  description: article.description,
+                  url: article.url,
+                  publishedAt: article.publishedAt,
+                  source: 'NewsAPI',
+                  author: article.author || article.source?.name || 'Unknown',
+                  imageUrl: article.urlToImage || article.image || null,
+                  category: getNewsCategory(article.title + ' ' + (article.description || '')),
+                  relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || ''), userKeywords),
+                  newsType: 'international',
+                }));
+              allArticles.push(...intlArticles);
+            }
+          } catch (err) {
+            console.error('Error fetching international news:', err.message);
+          }
+        }
+        
+        // Local News - Location-specific news
+        if (newsType === 'all' || newsType === 'local') {
+          const localQueries = [];
+          
+          // Add location-specific queries if locations are configured
+          if (locations && locations.length > 0) {
+            locations.forEach(location => {
+              localQueries.push(`${location} news`);
+              localQueries.push(`${location} business`);
+              localQueries.push(`${location} economy`);
+              localQueries.push(`${location} technology`);
+              localQueries.push(`${location} holiday`);
+              localQueries.push(`${location} disaster`);
+              localQueries.push(`${location} outage`);
+            });
+          } else {
+            // If no locations configured, use general local news queries
+            localQueries.push('local news', 'community news', 'regional news');
+          }
+          
+          // Add keyword-specific queries for local news (limit to top 5 to avoid too many API calls)
+          if (keywords && keywords.length > 0) {
+            const topKeywords = keywords.slice(0, 5);
+            topKeywords.forEach(keyword => {
+              if (keyword.length > 2) {
+                localQueries.push(keyword);
+              }
+            });
+          }
+          
+          for (const query of localQueries) {
+            try {
+              const response = await axios.get('https://newsapi.org/v2/everything', {
+                params: {
+                  q: query,
+                  language: 'en',
+                  sortBy: 'publishedAt',
+                  pageSize: 5,
+                  apiKey: process.env.NEWS_API_KEY,
+                },
+                timeout: 5000,
+              });
+              
+              if (response.data && response.data.articles) {
+                allArticles.push(...response.data.articles.map(article => ({
+                  title: article.title,
+                  description: article.description,
+                  url: article.url,
+                  publishedAt: article.publishedAt,
+                  source: 'NewsAPI',
+                  author: article.author || article.source?.name || 'Unknown',
+                  imageUrl: article.urlToImage || article.image || null,
+                  category: getNewsCategory(article.title + ' ' + (article.description || '')),
+                  relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || ''), userKeywords),
+                  newsType: 'local',
+                })));
+              }
+            } catch (err) {
+              console.error(`Error fetching NewsAPI for local query "${query}":`, err.message);
+            }
+          }
+        }
+        
+        // General news queries (for all types)
+        if (newsType === 'all') {
+          const generalQueries = [
+            'business news',
+            'economic news',
+            'industry news',
+          ];
+          
+          for (const query of generalQueries) {
+            try {
+              const response = await axios.get('https://newsapi.org/v2/everything', {
+                params: {
+                  q: query,
+                  language: 'en',
+                  sortBy: 'publishedAt',
+                  pageSize: 5,
+                  apiKey: process.env.NEWS_API_KEY,
+                },
+                timeout: 5000,
+              });
+              
+              if (response.data && response.data.articles) {
+                allArticles.push(...response.data.articles.map(article => ({
+                  title: article.title,
+                  description: article.description,
+                  url: article.url,
+                  publishedAt: article.publishedAt,
+                  source: 'NewsAPI',
+                  author: article.author || article.source?.name || 'Unknown',
+                  imageUrl: article.urlToImage || article.image || null,
+                  category: getNewsCategory(article.title + ' ' + (article.description || '')),
+                  relevanceScore: calculateRelevanceScore(article.title + ' ' + (article.description || ''), userKeywords),
+                  newsType: article.title.toLowerCase().includes('local') || 
+                           (locations.length > 0 && locations.some(loc => 
+                             article.title.toLowerCase().includes(loc.toLowerCase()) ||
+                             (article.description || '').toLowerCase().includes(loc.toLowerCase())
+                           )) ? 'local' : 'public',
+                })));
+              }
+            } catch (err) {
+              console.error(`Error fetching NewsAPI for query "${query}":`, err.message);
+            }
           }
         }
         
@@ -357,16 +480,24 @@ const NEWS_SOURCES = [
     fetch: async () => {
       try {
         // Focus on news subreddits that could impact planning
-        const subreddits = ['technology', 'programming', 'sysadmin', 'devops', 'aws', 'azure'];
+        // Reduced to fewer subreddits and added delays to avoid rate limiting
+        const subreddits = ['technology', 'programming', 'sysadmin'];
         const allPosts = [];
         
-        for (const subreddit of subreddits) {
+        for (let i = 0; i < subreddits.length; i++) {
+          const subreddit = subreddits[i];
+          
+          // Add delay between requests to avoid rate limiting
+          if (i > 0) {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          
           try {
             const response = await axios.get(`https://www.reddit.com/r/${subreddit}/hot.json`, {
-              params: { limit: 10 },
+              params: { limit: 5 },
               timeout: 5000,
               headers: {
-                'User-Agent': 'PI-Planning-App/1.0',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               },
             });
             
@@ -393,18 +524,26 @@ const NEWS_SOURCES = [
                            (post.thumbnail && post.thumbnail !== 'self' && post.thumbnail !== 'default' ? post.thumbnail : null),
                   category: getNewsCategory(post.title + ' ' + (post.selftext || '')),
                   relevanceScore: calculateRelevanceScore(post.title + ' ' + (post.selftext || '')),
+                  newsType: 'public',
                 }));
               
               allPosts.push(...posts);
             }
           } catch (subErr) {
-            console.error(`Error fetching from r/${subreddit}:`, subErr.message);
+            // Only log non-429 errors (429 is rate limiting)
+            if (subErr.response?.status !== 429) {
+              console.error(`Error fetching from r/${subreddit}:`, subErr.message);
+            }
+            // Continue to next subreddit even if one fails
           }
         }
         
         return allPosts;
       } catch (error) {
-        console.error('Error fetching from Reddit:', error.message);
+        // Only log non-429 errors
+        if (error.response?.status !== 429) {
+          console.error('Error fetching from Reddit:', error.message);
+        }
         return [];
       }
     },
@@ -646,6 +785,321 @@ const NEWS_SOURCES = [
       }
     },
   },
+  {
+    name: 'BBC News RSS',
+    enabled: true,
+    fetch: async () => {
+      try {
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://feeds.bbci.co.uk/news/rss.xml',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://feeds.bbci.co.uk/news/rss.xml',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
+        
+        if (response.data && response.data.items && Array.isArray(response.data.items)) {
+          return response.data.items
+            .filter(item => item && item.title)
+            .map(item => {
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'BBC News',
+                author: 'BBC',
+                imageUrl: imageUrl || item.thumbnail || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                newsType: 'public',
+              };
+            });
+        }
+        return [];
+      } catch (error) {
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from BBC News RSS:', error.message);
+        }
+        return [];
+      }
+    },
+  },
+  {
+    name: 'Reuters RSS',
+    enabled: true,
+    fetch: async () => {
+      try {
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://www.reuters.com/rssFeed/worldNews',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://www.reuters.com/rssFeed/worldNews',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
+        
+        if (response.data && response.data.items && Array.isArray(response.data.items)) {
+          return response.data.items
+            .filter(item => item && item.title)
+            .map(item => {
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'Reuters',
+                author: 'Reuters',
+                imageUrl: imageUrl || item.thumbnail || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                newsType: 'international',
+              };
+            });
+        }
+        return [];
+      } catch (error) {
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from Reuters RSS:', error.message);
+        }
+        return [];
+      }
+    },
+  },
+  {
+    name: 'The Guardian RSS',
+    enabled: true,
+    fetch: async () => {
+      try {
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://www.theguardian.com/world/rss',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://www.theguardian.com/world/rss',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
+        
+        if (response.data && response.data.items && Array.isArray(response.data.items)) {
+          return response.data.items
+            .filter(item => item && item.title)
+            .map(item => {
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'The Guardian',
+                author: 'The Guardian',
+                imageUrl: imageUrl || item.thumbnail || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                newsType: 'public',
+              };
+            });
+        }
+        return [];
+      } catch (error) {
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from The Guardian RSS:', error.message);
+        }
+        return [];
+      }
+    },
+  },
+  {
+    name: 'CNN RSS',
+    enabled: true,
+    fetch: async () => {
+      try {
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'http://rss.cnn.com/rss/edition.rss',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'http://rss.cnn.com/rss/edition.rss',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
+        
+        if (response.data && response.data.items && Array.isArray(response.data.items)) {
+          return response.data.items
+            .filter(item => item && item.title)
+            .map(item => {
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'CNN',
+                author: 'CNN',
+                imageUrl: imageUrl || item.thumbnail || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                newsType: 'public',
+              };
+            });
+        }
+        return [];
+      } catch (error) {
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from CNN RSS:', error.message);
+        }
+        return [];
+      }
+    },
+  },
+  {
+    name: 'AP News RSS',
+    enabled: true,
+    fetch: async () => {
+      try {
+        let response;
+        try {
+          response = await axios.get('https://api.rss2json.com/v1/api.json', {
+            params: {
+              rss_url: 'https://apnews.com/apf-topnews',
+              count: 20,
+            },
+            timeout: 10000,
+          });
+        } catch (noKeyError) {
+          if (noKeyError.response?.status === 422 || noKeyError.response?.status === 401) {
+            response = await axios.get('https://api.rss2json.com/v1/api.json', {
+              params: {
+                rss_url: 'https://apnews.com/apf-topnews',
+                api_key: 'public',
+                count: 20,
+              },
+              timeout: 10000,
+            });
+          } else {
+            throw noKeyError;
+          }
+        }
+        
+        if (response.data && response.data.items && Array.isArray(response.data.items)) {
+          return response.data.items
+            .filter(item => item && item.title)
+            .map(item => {
+              let imageUrl = null;
+              if (item.description) {
+                const imgMatch = item.description.match(/<img[^>]+src="([^"]+)"/i);
+                if (imgMatch && imgMatch[1]) {
+                  imageUrl = imgMatch[1];
+                }
+              }
+              return {
+                title: item.title || 'Untitled',
+                description: item.description ? item.description.replace(/<[^>]*>/g, '').substring(0, 200) : '',
+                url: item.link || '',
+                publishedAt: item.pubDate || new Date().toISOString(),
+                source: 'AP News',
+                author: 'Associated Press',
+                imageUrl: imageUrl || item.thumbnail || null,
+                category: getNewsCategory(item.title + ' ' + (item.description || '')),
+                relevanceScore: calculateRelevanceScore(item.title + ' ' + (item.description || '')),
+                newsType: 'public',
+              };
+            });
+        }
+        return [];
+      } catch (error) {
+        if (error.response?.status !== 422) {
+          console.error('Error fetching from AP News RSS:', error.message);
+        }
+        return [];
+      }
+    },
+  },
 ];
 
 // Calculate relevance score based on keywords
@@ -806,7 +1260,7 @@ router.get('/', async (req, res) => {
     }
     
     // Get query parameters
-    const { location: locationFilter, keywords: keywordsFilter } = req.query;
+    const { location: locationFilter, keywords: keywordsFilter, newsType: newsTypeFilter } = req.query;
     
     // Fetch locations from config
     const locations = await getLocationsFromConfig(db);
@@ -827,11 +1281,17 @@ router.get('/', async (req, res) => {
     const enabledSources = NEWS_SOURCES.filter(source => source.enabled);
     console.log(`Fetching from ${enabledSources.length} enabled sources:`, enabledSources.map(s => s.name));
     
+    // Log if NewsAPI is disabled
+    const newsAPISource = NEWS_SOURCES.find(s => s.name === 'NewsAPI');
+    if (newsAPISource && !newsAPISource.enabled) {
+      console.log('⚠️ NewsAPI is disabled - set NEWS_API_KEY environment variable to enable public/international/local news');
+    }
+    
     const sourcePromises = enabledSources.map(async (source) => {
       try {
-        // Pass locations, keywords, and user keywords to NewsAPI source
+        // Pass locations, keywords, user keywords, and newsType to NewsAPI source
         const result = source.name === 'NewsAPI' 
-          ? await source.fetch(locationFilter ? [locationFilter] : locations, allKeywords, storyEpicKeywords)
+          ? await source.fetch(locationFilter ? [locationFilter] : locations, allKeywords, storyEpicKeywords, newsTypeFilter || 'all')
           : await source.fetch();
         const count = Array.isArray(result) ? result.length : 0;
         sourceResults[source.name] = { success: true, count };
@@ -900,8 +1360,36 @@ router.get('/', async (req, res) => {
       console.log(`Keyword-filtered news items: ${keywordFilteredNews.length}`);
     }
     
+    // Ensure all news items have a newsType (default to 'public' if not set)
+    keywordFilteredNews.forEach(item => {
+      if (!item.newsType) {
+        // Try to infer from content
+        const text = `${item.title} ${item.description || ''}`.toLowerCase();
+        if (locations.length > 0 && locations.some(loc => 
+          text.includes(loc.toLowerCase())
+        )) {
+          item.newsType = 'local';
+        } else if (text.includes('international') || text.includes('global') || 
+                   text.includes('world') || text.includes('europe') || 
+                   text.includes('asia') || text.includes('africa')) {
+          item.newsType = 'international';
+        } else {
+          item.newsType = 'public';
+        }
+      }
+    });
+    
+    // Filter by newsType if specified
+    let typeFilteredNews = keywordFilteredNews;
+    if (newsTypeFilter && newsTypeFilter !== 'all') {
+      typeFilteredNews = keywordFilteredNews.filter(item => {
+        return item.newsType === newsTypeFilter;
+      });
+      console.log(`News type-filtered items (${newsTypeFilter}): ${typeFilteredNews.length}`);
+    }
+    
     // Sort by relevance score and date
-    keywordFilteredNews.sort((a, b) => {
+    typeFilteredNews.sort((a, b) => {
       const scoreA = a.relevanceScore || 0;
       const scoreB = b.relevanceScore || 0;
       if (scoreB !== scoreA) {
@@ -920,7 +1408,7 @@ router.get('/', async (req, res) => {
     const uniqueNews = [];
     const seenTitles = new Set();
     
-    for (const item of keywordFilteredNews) {
+    for (const item of typeFilteredNews) {
       const titleKey = item.title.toLowerCase().substring(0, 50).trim();
       if (titleKey && !seenTitles.has(titleKey)) {
         seenTitles.add(titleKey);
@@ -962,7 +1450,7 @@ router.get('/briefing', async (req, res) => {
     const sourcePromises = enabledSources.map(async (source) => {
       try {
         const result = source.name === 'NewsAPI' 
-          ? await source.fetch(locations, allKeywords, storyEpicKeywords)
+          ? await source.fetch(locations, allKeywords, storyEpicKeywords, 'all')
           : await source.fetch();
         return result || [];
       } catch (err) {
@@ -989,10 +1477,25 @@ router.get('/briefing', async (req, res) => {
       item && item.title && typeof item.title === 'string' && item.title.trim().length > 0
     );
     
-    // Calculate relevance scores with user keywords
+    // Calculate relevance scores with user keywords and ensure newsType is set
     validNews.forEach(item => {
       if (!item.relevanceScore) {
         item.relevanceScore = calculateRelevanceScore(`${item.title} ${item.description || ''}`, storyEpicKeywords);
+      }
+      // Ensure newsType is set (default to 'public' if not set)
+      if (!item.newsType) {
+        const text = `${item.title} ${item.description || ''}`.toLowerCase();
+        if (locations.length > 0 && locations.some(loc => 
+          text.includes(loc.toLowerCase())
+        )) {
+          item.newsType = 'local';
+        } else if (text.includes('international') || text.includes('global') || 
+                   text.includes('world') || text.includes('europe') || 
+                   text.includes('asia') || text.includes('africa')) {
+          item.newsType = 'international';
+        } else {
+          item.newsType = 'public';
+        }
       }
     });
     

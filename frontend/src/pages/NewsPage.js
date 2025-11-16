@@ -45,6 +45,7 @@ function NewsPage() {
   const [selectedSources, setSelectedSources] = useState(new Set());
   const [locationFilter, setLocationFilter] = useState('');
   const [keywordFilter, setKeywordFilter] = useState('');
+  const [newsTypeFilter, setNewsTypeFilter] = useState('all');
   const [locations, setLocations] = useState([]);
   const [briefingExpanded, setBriefingExpanded] = useState(true);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -57,10 +58,8 @@ function NewsPage() {
 
   useEffect(() => {
     // Refetch when filters change
-    if (locationFilter || keywordFilter) {
-      fetchNews();
-    }
-  }, [locationFilter, keywordFilter]);
+    fetchNews();
+  }, [locationFilter, keywordFilter, newsTypeFilter]);
 
   const fetchLocations = async () => {
     try {
@@ -78,6 +77,7 @@ function NewsPage() {
       const params = {};
       if (locationFilter) params.location = locationFilter;
       if (keywordFilter) params.keywords = keywordFilter;
+      if (newsTypeFilter && newsTypeFilter !== 'all') params.newsType = newsTypeFilter;
       const response = await newsAPI.getAll(params);
       setNews(response.data || []);
     } catch (err) {
@@ -132,6 +132,7 @@ function NewsPage() {
     setSelectedSources(new Set());
     setLocationFilter('');
     setKeywordFilter('');
+    setNewsTypeFilter('all');
   };
 
   // Filter news based on selected sources
@@ -328,6 +329,30 @@ function NewsPage() {
               </Grid>
             </Grid>
 
+            {/* News Type Filter Chips */}
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontWeight: 600 }}>
+                News Type:
+              </Typography>
+              <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+                {['all', 'public', 'international', 'local'].map((type) => {
+                  const isSelected = newsTypeFilter === type;
+                  const label = type.charAt(0).toUpperCase() + type.slice(1);
+                  return (
+                    <Chip
+                      key={type}
+                      label={label}
+                      onClick={() => setNewsTypeFilter(type)}
+                      color={isSelected ? 'primary' : 'default'}
+                      variant={isSelected ? 'filled' : 'outlined'}
+                      size="small"
+                      sx={{ cursor: 'pointer' }}
+                    />
+                  );
+                })}
+              </Box>
+            </Box>
+
             {/* Source Filter Chips */}
             {uniqueSources.length > 0 && (
               <Box>
@@ -337,7 +362,7 @@ function NewsPage() {
                 <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
                   <Chip
                     label="All"
-                    onClick={handleClearFilters}
+                    onClick={() => setSelectedSources(new Set())}
                     color={selectedSources.size === 0 ? 'primary' : 'default'}
                     variant={selectedSources.size === 0 ? 'filled' : 'outlined'}
                     size="small"
@@ -361,7 +386,7 @@ function NewsPage() {
               </Box>
             )}
 
-            {(locationFilter || keywordFilter || selectedSources.size > 0) && (
+            {(locationFilter || keywordFilter || selectedSources.size > 0 || newsTypeFilter !== 'all') && (
               <Box mt={2}>
                 <Button size="small" onClick={handleClearFilters}>
                   Clear All Filters
@@ -380,7 +405,7 @@ function NewsPage() {
         <Card>
           <CardContent>
             <Typography variant="body1" color="text.secondary" align="center" sx={{ py: 4 }}>
-              {selectedSources.size > 0 || locationFilter || keywordFilter
+              {selectedSources.size > 0 || locationFilter || keywordFilter || newsTypeFilter !== 'all'
                 ? 'No news found for the selected filters. Try adjusting your filters.'
                 : 'No news available at the moment. Try refreshing or check back later.'}
             </Typography>
@@ -427,6 +452,15 @@ function NewsPage() {
                       color={getSourceColor(item.source)}
                       sx={{ height: 20, fontSize: '0.7rem', fontWeight: 600 }}
                     />
+                    {item.newsType && (
+                      <Chip
+                        label={item.newsType.charAt(0).toUpperCase() + item.newsType.slice(1)}
+                        size="small"
+                        variant="outlined"
+                        color={item.newsType === 'local' ? 'success' : item.newsType === 'international' ? 'info' : 'default'}
+                        sx={{ height: 20, fontSize: '0.7rem' }}
+                      />
+                    )}
                     {item.category && (
                       <Chip
                         label={item.category}
