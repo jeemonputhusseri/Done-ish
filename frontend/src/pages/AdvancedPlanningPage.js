@@ -232,13 +232,13 @@ function AdvancedPlanningPage() {
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
-  // Load overlaps if PI/Iteration is selected
+  // Load overlaps when data is ready or when PI/Iteration selection changes
   useEffect(() => {
-    if (selectedPI || selectedIteration) {
+    if (!loading) {
       loadOverlaps();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPI, selectedIteration]);
+  }, [loading, selectedPI, selectedIteration]);
   
   // Also handle dataError from hook
   useEffect(() => {
@@ -451,9 +451,7 @@ function AdvancedPlanningPage() {
       });
       setSelectedStories(new Set());
       await fetchData();
-      if (selectedPI || selectedIteration) {
-        await loadOverlaps();
-      }
+      await loadOverlaps();
     } catch (error) {
       setError(error.response?.data?.error || 'Failed to bulk update stories');
     }
@@ -563,9 +561,7 @@ function AdvancedPlanningPage() {
       
       // Refetch to ensure data consistency, preserving scroll
       await fetchData(true); // Preserve scroll position
-      if (selectedPI || selectedIteration) {
-        await loadOverlaps();
-      }
+      await loadOverlaps();
     } catch (error) {
       console.error('Failed to update story dates:', error);
       setError(error.response?.data?.error || 'Failed to update story dates');
@@ -801,9 +797,7 @@ function AdvancedPlanningPage() {
       handleClose();
       await fetchData(true); // Preserve scroll
       // Reload overlaps after update
-      if (selectedPI || selectedIteration) {
-        await loadOverlaps();
-      }
+      await loadOverlaps();
     } catch (error) {
       setError(error.response?.data?.error || 'Failed to save story');
     }
@@ -813,7 +807,8 @@ function AdvancedPlanningPage() {
     if (window.confirm('Are you sure you want to delete this story?')) {
       try {
         await storiesAPI.delete(id);
-        fetchData();
+        await fetchData();
+        await loadOverlaps();
       } catch (error) {
         setError('Failed to delete story');
       }
@@ -827,7 +822,8 @@ function AdvancedPlanningPage() {
         ...story,
         assigneeLocked: newLockedState,
       });
-      fetchData();
+      await fetchData();
+      await loadOverlaps();
     } catch (error) {
       setError('Failed to toggle assignee lock');
     }
@@ -840,7 +836,8 @@ function AdvancedPlanningPage() {
         ...story,
         iterationLocked: newLockedState,
       });
-      fetchData();
+      await fetchData();
+      await loadOverlaps();
     } catch (error) {
       setError('Failed to toggle iteration lock');
     }
@@ -854,7 +851,8 @@ function AdvancedPlanningPage() {
         assigneeLocked: !bothLocked,
         iterationLocked: !bothLocked,
       });
-      fetchData();
+      await fetchData();
+      await loadOverlaps();
     } catch (error) {
       setError('Failed to toggle locks');
     }
@@ -1020,9 +1018,7 @@ function AdvancedPlanningPage() {
       
       await fetchData();
       // Reload overlaps after auto-assign
-      if (selectedPI || selectedIteration) {
-        await loadOverlaps();
-      }
+      await loadOverlaps();
       if (response.data.assignments.length > 0) {
         setTimeout(() => setSuccessMessage(null), 8000);
       }
@@ -1395,7 +1391,8 @@ function AdvancedPlanningPage() {
       });
       setBulkImportResultsOpen(true);
       setBulkImportText('');
-      fetchData();
+      await fetchData();
+      await loadOverlaps();
     } catch (error) {
       setBulkImportResults({
         success: false,
@@ -2453,6 +2450,9 @@ function AdvancedPlanningPage() {
           <Grid item xs={12} sm={6} md={3}>
             <Card>
               <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Epics & Stories
+                </Typography>
                 <Box display="flex" alignItems="center" justifyContent="space-between" gap={2}>
                   <Box display="flex" alignItems="center" gap={2}>
                     <Tooltip title="Total Epics">
@@ -2514,6 +2514,9 @@ function AdvancedPlanningPage() {
           <Grid item xs={12} sm={6} md={3}>
             <Card sx={{ position: 'relative', overflow: 'hidden' }}>
               <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Fully Ready
+                </Typography>
                 <Tooltip title="Fully Ready">
                   <Box display="flex" alignItems="center" gap={1.5}>
                     <CheckCircleIcon sx={{ color: 'success.main', fontSize: 28 }} />
@@ -2568,6 +2571,9 @@ function AdvancedPlanningPage() {
           <Grid item xs={12} sm={6} md={3}>
             <Card sx={{ position: 'relative', overflow: 'hidden' }}>
               <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Partially Ready
+                </Typography>
                 <Tooltip title="Partially Ready">
                   <Box display="flex" alignItems="center" gap={1.5}>
                     <WarningIcon sx={{ color: 'warning.main', fontSize: 28 }} />
@@ -2622,6 +2628,9 @@ function AdvancedPlanningPage() {
           <Grid item xs={12} sm={6} md={3}>
             <Card sx={{ position: 'relative', overflow: 'hidden' }}>
               <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                  Not Ready
+                </Typography>
                 <Tooltip title="Not Ready">
                   <Box display="flex" alignItems="center" gap={1.5}>
                     <WarningIcon sx={{ color: 'error.main', fontSize: 28 }} />
@@ -3094,17 +3103,16 @@ function AdvancedPlanningPage() {
           >
             Clear Assignments {selectedPI ? '(PI)' : '(All)'}
           </Button>
-          {(selectedPI || selectedIteration) && (
-            <Button 
-              variant="outlined" 
-              color="warning"
-              startIcon={<WarningIcon />} 
-              onClick={loadOverlaps}
-              disabled={loadingOverlaps}
-            >
-              {loadingOverlaps ? 'Checking...' : `Check Overlaps (${overlaps.length})`}
-            </Button>
-          )}
+          <Button 
+            variant="outlined" 
+            color="warning"
+            startIcon={<WarningIcon />} 
+            onClick={loadOverlaps}
+            disabled={loadingOverlaps || loading}
+            title={selectedPI || selectedIteration ? 'Check overlaps for selected PI/Iteration' : 'Check overlaps for all stories'}
+          >
+            {loadingOverlaps ? 'Checking...' : `Check Overlaps${selectedPI || selectedIteration ? ' (Filtered)' : ' (All)'} (${overlaps.length})`}
+          </Button>
         </Box>
         {selectedStories.size > 0 && (
           <Box display="flex" gap={2} alignItems="center" sx={{ mt: 2, p: 2, bgcolor: 'action.selected', borderRadius: 1 }}>
